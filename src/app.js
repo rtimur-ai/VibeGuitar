@@ -228,6 +228,7 @@ const state = {
   playerPose: 'chords',             // 'chords' | 'frets' → which horizontal pose to use
   lastFret: null,                   // { stringIdx, fret, note } in fret-play mode
   chordTilt: 0, chordTiltFrom: 0, chordTiltStart: 0, // 0..1 guitar rolled toward the player
+  autoRotateBeforeMode: null,       // auto-rotate saved while chords/frets mode is open
 };
 const SNAP_CENTS = 650;             // overstretch threshold at which a string snaps
 const TUNER_CENTS_PER_TURN = 160;   // one full paddle turn ~ +1.6 semitones
@@ -691,11 +692,39 @@ function fadeMaterialsTo(v) {
 // ---------------------------------------------------------------------------
 // Auto-rotate toggle
 // ---------------------------------------------------------------------------
+function isAutoRotateLocked() {
+  return !!(state.chordsOpen || state.fretsOpen);
+}
+function syncRotateButtons() {
+  const locked = isAutoRotateLocked();
+  const pressed = state.autoRotate && !locked;
+  document.querySelectorAll('[data-action="rotate"]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(pressed));
+    b.disabled = locked;
+    b.setAttribute('aria-disabled', String(locked));
+    b.title = t(locked ? 'actions.rotateLocked' : 'actions.rotateTitle');
+  });
+}
 function setAutoRotate(on) {
+  if (on && isAutoRotateLocked()) on = false;
   state.autoRotate = on;
   state.autoRotateTouched = true;
-  controls.autoRotate = on;
-  document.querySelectorAll('[data-action="rotate"]').forEach((b) => b.setAttribute('aria-pressed', String(on)));
+  controls.autoRotate = on && !isAutoRotateLocked();
+  syncRotateButtons();
+}
+function lockAutoRotateForMode() {
+  if (state.autoRotateBeforeMode === null) state.autoRotateBeforeMode = state.autoRotate;
+  state.autoRotate = false;
+  controls.autoRotate = false;
+  syncRotateButtons();
+}
+function unlockAutoRotateForMode() {
+  if (isAutoRotateLocked() || state.autoRotateBeforeMode === null) return;
+  const wasOn = state.autoRotateBeforeMode;
+  state.autoRotateBeforeMode = null;
+  state.autoRotate = wasOn;
+  controls.autoRotate = wasOn && !tween.active && !state.cutaway;
+  syncRotateButtons();
 }
 
 // ---------------------------------------------------------------------------
@@ -908,7 +937,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key.toLowerCase() === 'c') { toggleCutaway(); return; }
   if (e.key.toLowerCase() === 't') { toggleFretPlay(); return; }
-  if (e.key.toLowerCase() === 'r') { setAutoRotate(!state.autoRotate); return; }
+  if (e.key.toLowerCase() === 'r') { if (!isAutoRotateLocked()) setAutoRotate(!state.autoRotate); return; }
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     const list = order;
     let idx = list.indexOf(state.selected);
@@ -922,6 +951,7 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 document.querySelectorAll('[data-action="cutaway"]').forEach((b) => b.addEventListener('click', () => toggleCutaway()));
 document.querySelectorAll('[data-action="rotate"]').forEach((b) => b.addEventListener('click', () => {
+  if (isAutoRotateLocked() || b.disabled) return;
   setAutoRotate(!state.autoRotate);
   if (state.autoRotate && !tween.active) controls.autoRotate = true;
 }));
@@ -1336,6 +1366,7 @@ function openChordPanel(focusView = true) {
   if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
   state.playerPose = 'chords';
   state.chordsOpen = true;
+  lockAutoRotateForMode();
   document.body.classList.add('chords-open');
   chordsPanel.classList.add('open');
   chordsPanel.setAttribute('aria-hidden', 'false');
@@ -1454,6 +1485,7 @@ function computeChordView(poseOverride, freeOverride) {
 function closeChordPanel({ restoreCamera = true, skipPose = false } = {}) {
   if (!state.chordsOpen) return;
   state.chordsOpen = false;
+  unlockAutoRotateForMode();
   state.chordAutoFrame = false;
   if (!skipPose) setChordTilt(0);
   stopSong();
@@ -1581,6 +1613,7 @@ function openFretPlay(focusView = true) {
   if (state.chordsOpen) closeChordPanel({ restoreCamera: false, skipPose: true });
   state.fretsOpen = true;
   state.playerPose = 'frets';
+  lockAutoRotateForMode();
   state.lastFret = null;
   document.body.classList.add('frets-open');
   fretsPanel.classList.add('open');
@@ -1602,6 +1635,7 @@ function openFretPlay(focusView = true) {
 function closeFretPlay({ restoreCamera = true, skipPose = false } = {}) {
   if (!state.fretsOpen) return;
   state.fretsOpen = false;
+  unlockAutoRotateForMode();
   state.chordAutoFrame = false;
   fretViz.clear();
   state.lastFret = null;
@@ -1648,6 +1682,7 @@ function setLang(code) {
     };
     if (map[el.dataset.action]) el.title = t(map[el.dataset.action]);
   });
+  syncRotateButtons();
   langButtons.forEach((b) => b.classList.toggle('active', b.dataset.lang === code));
   // hotspots
   for (const [id, { el }] of hotspotEls) {
@@ -1815,7 +1850,7 @@ function animate() {
   }
   applyChordPose(state.chordTilt);
 
-  controls.autoRotate = state.autoRotate && !tween.active && !state.cutaway;
+  controls.autoRotate = state.autoRotate && !tween.active && !state.cutaway && !isAutoRotateLocked();
   controls.update();
 
   // keep the soft camera light slightly above-right of the viewer
@@ -1860,6 +1895,7 @@ function animate() {
 renderPanel('overview', { animate: false });
 fadeMaterialsTo(1);
 setAutoRotate(true);
+syncRotateButtons();
 goToView('overview', { instant: true });
 animate();
 

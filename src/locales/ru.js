@@ -14,6 +14,7 @@ export default {
     'brand.subtitle': 'анатомия звука',
     'actions.rotate': 'Вращение',
     'actions.rotateTitle': 'Автовращение (R)',
+    'actions.rotateLocked': 'Недоступно в режиме аккордов и ладов',
     'actions.cutaway': 'Разрез',
     'actions.cutawayTitle': 'Снять верхнюю деку (C)',
     'actions.chords': 'Аккорды',

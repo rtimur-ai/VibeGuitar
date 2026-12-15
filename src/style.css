@@ -85,7 +85,8 @@ canvas { display: block; }
   transition: border-color .25s, background .25s, color .25s, transform .2s;
   color: var(--ink);
 }
-.pill-btn:hover { border-color: var(--line-strong); background: rgba(34, 27, 20, 0.78); }
+.pill-btn:hover:not(:disabled) { border-color: var(--line-strong); background: rgba(34, 27, 20, 0.78); }
+.pill-btn:disabled { opacity: 0.38; pointer-events: none; cursor: default; }
 .pill-btn:active { transform: scale(0.97); }
 .pill-btn .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); transition: background .25s, box-shadow .25s; }
 .pill-btn[aria-pressed="true"] { border-color: rgba(226,176,106,0.6); color: var(--accent); background: rgba(60, 43, 24, 0.62); }

@@ -5,6 +5,7 @@ export default {
     'brand.subtitle': 'anatomy of sound',
     'actions.rotate': 'Rotate',
     'actions.rotateTitle': 'Auto-rotate (R)',
+    'actions.rotateLocked': 'Unavailable in chords and frets modes',
     'actions.cutaway': 'Cutaway',
     'actions.cutawayTitle': 'Remove the soundboard (C)',
     'actions.chords': 'Chords',

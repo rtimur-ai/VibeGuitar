@@ -99,6 +99,16 @@ const result = await page.evaluate(async (pkgVersion) => {
   const opened = await waitTilt(1);
   await wait(1200);
   ok('chords panel opens and pose settles', g.state.chordsOpen && opened, { tilt: g.state.chordTilt });
+  const rotateBtn = document.querySelector('[data-action="rotate"]');
+  ok('chords: auto-rotate is locked (state, orbit, button disabled)', !g.state.autoRotate && !g.controls.autoRotate && rotateBtn.disabled && rotateBtn.getAttribute('aria-pressed') === 'false' && rotateBtn.title.includes('аккордов'), {
+    autoRotate: g.state.autoRotate, orbit: g.controls.autoRotate, disabled: rotateBtn.disabled, title: rotateBtn.title,
+  });
+  rotateBtn.click();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR' }));
+  ok('chords: rotate button and R key cannot re-enable rotation', !g.state.autoRotate && !g.controls.autoRotate);
+  const camChordBefore = g.camera.position.clone();
+  await wait(400);
+  ok('chords: camera stays still while chord mode is open', g.camera.position.distanceTo(camChordBefore) < 1);
   ok('chords: guitar turns horizontal (guitar.rotation.z = 3*PI/2)', Math.abs(g.guitar.rotation.z - Math.PI * 1.5) < 1e-2, {
     rz: +g.guitar.rotation.z.toFixed(3),
   });
@@ -401,6 +411,10 @@ const result = await page.evaluate(async (pkgVersion) => {
   await wait(300);
   const fretOpened = await waitTilt(1);
   await wait(900);
+  const rotateBtnFret = document.querySelector('[data-action="rotate"]');
+  ok('frets: auto-rotate is locked too', !g.state.autoRotate && !g.controls.autoRotate && rotateBtnFret.disabled && rotateBtnFret.getAttribute('aria-pressed') === 'false', {
+    autoRotate: g.state.autoRotate, orbit: g.controls.autoRotate, disabled: rotateBtnFret.disabled,
+  });
   ok('frets: mode opens in horizontal pose', g.state.fretsOpen && fretOpened && Math.abs(g.guitar.rotation.z - Math.PI * 1.5) < 0.02, {
     rz: +g.guitar.rotation.z.toFixed(3), rx: +g.guitar.rotation.x.toFixed(3),
   });
@@ -421,6 +435,7 @@ const result = await page.evaluate(async (pkgVersion) => {
   await wait(300);
   const fretClosed = await waitTilt(0);
   await wait(800);
+  ok('frets: rotate button is re-enabled after closing', !rotateBtnFret.disabled && !g.state.autoRotate);
   ok('frets: closing restores the upright pose and camera', !g.state.fretsOpen && fretClosed && Math.abs(g.guitar.rotation.z - Math.PI) < 0.02 && g.camera.position.distanceTo(camBefore) < 8, {
     rz: +g.guitar.rotation.z.toFixed(3), cam: g.camera.position.toArray().map(Math.round),
   });
