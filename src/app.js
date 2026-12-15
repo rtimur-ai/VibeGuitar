@@ -856,12 +856,20 @@ window.addEventListener('pointerup', (e) => {
   }
   const hits = pickAt(e);
   if (state.fretsOpen) {
-    const fretHit = hits.find((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard');
+    guitar.updateMatrixWorld(true);
+    _invGuitar.copy(guitar.matrixWorld).invert();
+    let fretHit = null, local = null, hitId = null;
+    for (const h of hits) {
+      const id = h.object.userData.isStringHit ? 'string' : meshToId.get(h.object);
+      if (!id || !['string', 'fretboard', 'nut', 'headstock'].includes(id)) continue;
+      const p = h.point.clone().applyMatrix4(_invGuitar);
+      if (id === 'headstock' && p.y < FRET_OPEN_HEAD_MIN_Y) continue;
+      fretHit = h; local = p; hitId = id;
+      break;
+    }
     if (fretHit) {
-      guitar.updateMatrixWorld(true);
-      _invGuitar.copy(guitar.matrixWorld).invert();
-      const local = fretHit.point.clone().applyMatrix4(_invGuitar);
-      const fret = fretFromY(local.y);
+      const open = hitId === 'nut' || local.y <= FRET_OPEN_ZONE_MAX_Y;
+      const fret = open ? 0 : fretFromY(local.y);
       const tY = clamp(local.y / DIM.saddleY, 0, 1);
       let best = 0, bestD = Infinity;
       for (let i = 0; i < 6; i++) {
@@ -905,8 +913,12 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
+// Open-string click zone: the nut, a few mm of headstock behind it and a tiny
+// strip in front of it (fret 1 starts ~36 mm from the nut).
+const FRET_OPEN_ZONE_MAX_Y = 2.5;
+const FRET_OPEN_HEAD_MIN_Y = -14;
 function fretFromY(localY) {
-  if (localY <= 1) return 0;
+  if (localY <= FRET_OPEN_ZONE_MAX_Y) return 0;
   // The continuous fret number grows from 0 at the nut to 19 at the last fret;
   // the region between wires k-1 and k belongs to fret k, hence ceil.
   const n = Math.ceil(12 * Math.log2(DIM.scale / Math.max(1, DIM.scale - localY)));
@@ -918,7 +930,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const hits = pickAt(e);
   const hoverString = hits.some((h) => h.object.userData.isStringHit && !state.broken[h.object.userData.stringIndex]);
   const hoverTuner = hits.some((h) => h.object.userData.tunerString !== undefined);
-  const hoverFret = state.fretsOpen && hits.some((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard');
+  const hoverFret = state.fretsOpen && hits.some((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard' || meshToId.get(h.object) === 'nut');
   const hoverCustom = state.customMode && !!pickCustomCell(e);
   const hoverPart = !state.destroyed && hits.some((h) => meshToId.has(h.object) && meshToId.get(h.object) !== 'string');
   stage.classList.toggle('is-pointing', hoverString || hoverPart || hoverTuner || hoverFret || hoverCustom);

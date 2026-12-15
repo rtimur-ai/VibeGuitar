@@ -8,14 +8,21 @@ const _fretYCache = new Map();
 
 function makeDigitTexture(digit) {
   const c = document.createElement('canvas');
-  c.width = c.height = 96;
+  c.width = c.height = 128;
   const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 96, 96);
-  ctx.font = '700 64px Manrope, "Helvetica Neue", Arial, sans-serif';
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.beginPath();
+  ctx.arc(64, 64, 56, 0, Math.PI * 2);
+  ctx.fillStyle = '#e2b06a';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#fff0d6';
+  ctx.stroke();
+  ctx.fillStyle = '#2a1809';
+  ctx.font = '700 66px Manrope, "Helvetica Neue", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#2a1809';
-  ctx.fillText(String(digit), 48, 52);
+  ctx.fillText(String(digit), 64, 68);
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 4;
   return tex;
@@ -102,7 +109,7 @@ export function createChordViz({ guitar, D, P }) {
   const dotGeo = new THREE.SphereGeometry(4.5, 20, 14);
   dotGeo.scale(1, 1, 0.62);
   const ringGeo = new THREE.TorusGeometry(3.8, 0.85, 8, 20);
-  const labelGeo = new THREE.PlaneGeometry(7.4, 7.4);
+  const labelGeo = new THREE.PlaneGeometry(10.5, 10.5);
   const barMicro = new THREE.BoxGeometry(7.0, 1.1, 1.1);
 
   let anim = [];
@@ -198,8 +205,8 @@ export function createChordViz({ guitar, D, P }) {
         marker.add(dot);
         if (finger > 0 && !isBarre) {
           const label = new THREE.Mesh(labelGeo, digitMat(finger));
-          label.position.set(p.x, y, p.z + 6.1);
-          label.renderOrder = 4;
+          label.position.set(p.x, y, p.z + 7.4);
+          label.renderOrder = 5;
           marker.add(label);
           labels.push(label);
         }
@@ -226,8 +233,8 @@ export function createChordViz({ guitar, D, P }) {
       bar.rotation.z = Math.PI / 2;
       bar.position.set((x0 + x1) / 2, y, (a.z + b.z) / 2 + 4.2);
       const label = new THREE.Mesh(labelGeo, digitMat((chord.fingers && chord.fingers[0]) || 1));
-      label.position.set((x0 + x1) / 2, y, bar.position.z + 3.1);
-      label.renderOrder = 4;
+      label.position.set((x0 + x1) / 2, y, bar.position.z + 6.2);
+      label.renderOrder = 5;
       const barGroup = new THREE.Group();
       barGroup.add(bar, label);
       labels.push(label);
