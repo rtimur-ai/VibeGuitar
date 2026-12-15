@@ -129,6 +129,79 @@ export function chordDisplayName(rootId, qualityId) {
   return rootDisplay(root) + CHORD_QUALITIES[qualityId].disp;
 }
 
+// Identify a chord from six fret positions (0 = open, -1 = muted).
+// Matching is by pitch-class content: the sounding notes must be a subset of
+// the chord's tones, the root and every non-optional degree must be present
+// (the perfect fifth may also be left out of a voicing, as is common on the
+// guitar). Ties prefer an exact set of tones, a root in the bass, simpler
+// qualities and basic chords (when basicIds is supplied).
+export function recognizeChord(frets, opts = {}) {
+  if (!Array.isArray(frets) || frets.length !== 6) return null;
+  const observed = new Set();
+  let bassPc = null;
+  for (let i = 0; i < 6; i++) {
+    const f = frets[i];
+    if (typeof f !== 'number' || !Number.isFinite(f) || f < 0) continue;
+    const pc = (OPEN_PC[i] + Math.round(f)) % 12;
+    observed.add(pc);
+    if (bassPc === null) bassPc = pc;
+  }
+  if (!observed.size) return null;
+  const basicIds = opts.basicIds || null;
+  let best = null;
+  let qi = 0;
+  for (const [qid, q] of Object.entries(CHORD_QUALITIES)) {
+    qi++;
+    const optDeg = new Set(q.optionalDegrees || []);
+    const degNums = q.degrees.map((d) => parseInt(String(d).replace(/[^\d]/g, ''), 10) || 1);
+    const ivMods = q.intervals.map((iv) => ((iv % 12) + 12) % 12);
+    for (const root of ROOTS) {
+      if (!observed.has(root.pc)) continue;
+      const allPcs = new Set(ivMods.map((iv) => (root.pc + iv) % 12));
+      let foreign = false;
+      for (const pc of observed) if (!allPcs.has(pc)) { foreign = true; break; }
+      if (foreign) continue;
+      const required = [];
+      let requiredOk = true;
+      for (let k = 0; k < ivMods.length; k++) {
+        const iv = ivMods[k];
+        const pc = (root.pc + iv) % 12;
+        // the fifth is commonly dropped from seventh/extended shapes (shells)
+        const fifthOptional = iv === 7 && q.intervals.length >= 4;
+        const optional = optDeg.has(degNums[k]) || fifthOptional;
+        if (optional) continue;
+        if (!observed.has(pc)) { requiredOk = false; break; }
+        required.push(pc);
+      }
+      if (!requiredOk) continue;
+      let score = 0;
+      const exact = observed.size === allPcs.size;
+      if (exact) score += 100;
+      let presentCount = 0;
+      for (const pc of allPcs) if (observed.has(pc)) presentCount++;
+      score += presentCount * 4;
+      score -= q.intervals.length * 5;
+      if (bassPc === root.pc) score += 30;
+      const id = root.id + q.suffix;
+      if (basicIds && basicIds.has(id)) score += 15;
+      score -= qi * 0.01;
+      if (!best || score > best.score) {
+        best = {
+          id,
+          rootId: root.id,
+          qualityId: qid,
+          rootPc: root.pc,
+          name: chordDisplayName(root.id, qid),
+          score,
+          exact,
+          bassIsRoot: bassPc === root.pc,
+        };
+      }
+    }
+  }
+  return best;
+}
+
 // Parse an extended id such as 'Ebm7', 'F#sus4', 'Adim', 'C7#5' into (root, quality).
 export function parseChordId(id) {
   for (const root of ROOTS) {

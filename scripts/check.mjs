@@ -387,6 +387,117 @@ const result = await page.evaluate(async (pkgVersion) => {
   extToggle.click();
   await wait(150);
   ok('extended: toggle hides builder again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
+  // --- Custom chord editor: manual fingering on the 3D neck and SVG diagram ---
+  const customToggle = document.getElementById('cp-custom-toggle');
+  const customBox = document.getElementById('cp-custom');
+  ok('custom: toggle button sits in the chords toolbar and is off by default', !!customToggle && !!customToggle.closest('.cp-toolbar') && customToggle.getAttribute('aria-pressed') === 'false' && customBox.hidden && g.state.customMode === false);
+  const seedBefore = g.state.chord && g.state.chord.frets.join(',');
+  customToggle.click();
+  await wait(250);
+  ok('custom: toggle opens the editor and seeds it with the current chord', g.state.customMode === true && !customBox.hidden && getComputedStyle(customBox).display !== 'none' && customToggle.getAttribute('aria-pressed') === 'true' && g.getCustomChord() && g.getCustomChord().frets.join(',') === seedBefore, {
+    frets: g.getCustomChord() && g.getCustomChord().frets, seedBefore, hidden: customBox.hidden,
+  });
+  ok('custom: auto-rotate stays locked while editing', !g.state.autoRotate && !g.controls.autoRotate && document.querySelector('[data-action="rotate"]').disabled);
+  g.setCustomFrets([-1, 0, 2, 2, 1, 0]);
+  await wait(150);
+  ok('custom: recognizes a known chord (Am) from the entered frets', g.getCustomMatch() && g.getCustomMatch().id === 'Am' && g.getCustomChord().matchedId === 'Am' && document.getElementById('cp-custom-result').textContent === 'Am' && !document.getElementById('cp-custom-match').hidden, {
+    match: g.getCustomMatch() && g.getCustomMatch().id, result: document.getElementById('cp-custom-result').textContent,
+  });
+  ok('custom: SVG diagram is interactive and 3D markers show the custom fingering', document.querySelectorAll('#cp-diagram .hit').length === 30 && document.querySelectorAll('#cp-diagram .hit-cell').length === 24 && document.querySelectorAll('#cp-diagram .hit-head').length === 6 && g.chordViz.group.children.length === 7, {
+    hits: document.querySelectorAll('#cp-diagram .hit').length, markers: g.chordViz.group.children.length,
+  });
+  const svgCell = document.querySelector('#cp-diagram .hit-cell[data-string="0"][data-fret="3"]');
+  svgCell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await wait(120);
+  ok('custom: clicking a diagram cell places a finger on that string and fret', g.getCustomChord().frets.join(',') === '3,0,2,2,1,0' && !!document.querySelector('#cp-diagram .hit-cell[data-string="0"][data-fret="3"]'), {
+    frets: g.getCustomChord().frets,
+  });
+  const svgHead = document.querySelector('#cp-diagram .hit-head[data-string="5"]');
+  svgHead.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await wait(120);
+  ok('custom: clicking the head zone above the nut mutes an open string', g.getCustomChord().frets.join(',') === '3,0,2,2,1,-1', { frets: g.getCustomChord().frets });
+  const cViz = g.chordViz.group.children;
+  const customDot0 = cViz[0] && cViz[0].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
+  ok('custom: 3D marker follows the SVG edit on string 0', !!customDot0 && Math.abs(customDot0.position.y - g.chordViz.fretCenterY(3)) < 2, {
+    y: customDot0 && Math.round(customDot0.position.y * 10) / 10,
+  });
+  g.setCustomFrets([-1, -1, -1, -1, -1, -1]);
+  g.editCustomFret(2, 2);
+  const editFirst = g.getCustomChord().frets.slice();
+  g.editCustomFret(2, 2);
+  const editSame = g.getCustomChord().frets.slice();
+  g.setCustomFrets([-1, -1, 2, -1, -1, -1]);
+  g.editCustomFret(2, 4);
+  const editMove = g.getCustomChord().frets.slice();
+  g.toggleCustomHead(2);
+  const headOpen = g.getCustomChord().frets.slice();
+  g.toggleCustomHead(2);
+  const headMute = g.getCustomChord().frets.slice();
+  ok('custom: same-fret click removes the finger, another fret moves it, head toggles open/muted', editFirst[2] === 2 && editSame[2] === 0 && editMove[2] === 4 && headOpen[2] === 0 && headMute[2] === -1, {
+    editFirst, editSame, editMove, headOpen, headMute,
+  });
+  g.setCustomFrets([0, 1, 2, 3, 4, 5]);
+  await wait(120);
+  ok('custom: an unrecognized voicing shows "not recognized" and hides the pick button', g.getCustomMatch() === null && g.getCustomChord().name === 'Не определено' && document.getElementById('cp-custom-result').textContent === 'Не определено' && document.getElementById('cp-custom-match').hidden, {
+    result: document.getElementById('cp-custom-result').textContent,
+  });
+  const strumCustom = g.strumChord(g.getCustomChord(), { spread: 1 });
+  ok('custom: the entered voicing can be strummed', strumCustom && strumCustom.count === 6, { count: strumCustom && strumCustom.count });
+  // 3D neck click on the ghost cell of string 2, fret 3 and on the head zone
+  g.setCustomFrets([-1, -1, -1, -1, -1, -1]);
+  const fire3d = (x, y) => {
+    const cv = document.querySelector('#canvas-host canvas');
+    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 }));
+    cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 }));
+  };
+  const ghostGrp = g.chordViz.group.children.find((c) => c.name === 'customGhost');
+  const ghostCell = ghostGrp && ghostGrp.children.find((c) => c.userData.ghost && c.userData.ghost.string === 2 && c.userData.ghost.fret === 3);
+  if (ghostCell) {
+    const wp = new V();
+    ghostCell.getWorldPosition(wp);
+    wp.project(g.camera);
+    fire3d((wp.x * 0.5 + 0.5) * W, (-wp.y * 0.5 + 0.5) * H);
+    await wait(150);
+  }
+  ok('custom: clicking the 3D neck places a finger and updates the diagram', !!ghostCell && g.getCustomChord().frets.join(',') === '-1,-1,3,-1,-1,-1' && document.getElementById('cp-custom-result').textContent === 'Не определено' && !!document.querySelector('#cp-diagram .hit-cell[data-string="2"][data-fret="3"]'), {
+    frets: g.getCustomChord().frets,
+  });
+  const ghostGrp2 = g.chordViz.group.children.find((c) => c.name === 'customGhost');
+  const ghostHead = ghostGrp2 && ghostGrp2.children.find((c) => c.userData.ghost && c.userData.ghost.head && c.userData.ghost.string === 2);
+  if (ghostHead) {
+    const wp = new V();
+    ghostHead.getWorldPosition(wp);
+    wp.project(g.camera);
+    fire3d((wp.x * 0.5 + 0.5) * W, (-wp.y * 0.5 + 0.5) * H);
+    await wait(150);
+  }
+  ok('custom: clicking the 3D head zone behind the nut toggles open/muted', !!ghostHead && g.getCustomChord().frets[2] === 0, { frets: g.getCustomChord().frets });
+  g.setCustomFrets([-1, 0, 2, 2, 1, 0]);
+  await wait(100);
+  g.setLang('en');
+  await wait(120);
+  ok('custom i18n: English labels and "Unknown"', customToggle.querySelector('.cp-ext-lbl').textContent === 'Custom chord' && document.getElementById('cp-custom-clear').textContent === 'Clear' && g.setCustomFret(0, 4, { quiet: true }) && document.getElementById('cp-custom-result').textContent.length > 0, {
+    btn: customToggle.querySelector('.cp-ext-lbl').textContent,
+  });
+  g.setLang('ru');
+  await wait(120);
+  g.setCustomFrets([-1, 0, 2, 2, 1, 0]);
+  await wait(100);
+  document.getElementById('cp-custom-clear').click();
+  await wait(120);
+  ok('custom: Clear mutes every string and leaves the editor active', g.state.customMode && g.getCustomChord().frets.every((f) => f === -1) && g.getCustomMatch() === null);
+  g.setCustomFrets([-1, 0, 2, 2, 1, 0]);
+  await wait(100);
+  document.getElementById('cp-custom-match').click();
+  await wait(250);
+  ok('custom: picking the recognized chord leaves the editor and selects it as a library chord', !g.state.customMode && g.state.chord && g.state.chord.id === 'Am' && document.getElementById('cp-custom').hidden && customToggle.getAttribute('aria-pressed') === 'false', {
+    id: g.state.chord && g.state.chord.id,
+  });
+  customToggle.click();
+  await wait(200);
+  customToggle.click();
+  await wait(200);
+  ok('custom: second toggle closes the editor and returns to a library chord', !g.state.customMode && g.state.chord && !g.state.chord.custom && customToggle.getAttribute('aria-pressed') === 'false');
   g.setChord('C', { quiet: true });
   await wait(200);
   g.closeChordPanel();

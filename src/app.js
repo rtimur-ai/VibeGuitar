@@ -6,7 +6,7 @@ import { PARTS, HOTSPOTS, VIEWS, PART_VIEW } from './content.js';
 import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
 import { CHORDS, BASIC_CHORDS, SONGS, getChord, chordSVG } from './chords.js';
-import { ROOTS, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, chordMeta, parseChordId, qualitiesFor, bucketCounts, chordBucket } from './chordgen.js';
+import { ROOTS, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, chordMeta, parseChordId, qualitiesFor, bucketCounts, chordBucket, recognizeChord } from './chordgen.js';
 import { APP_VERSION } from './version.js';
 import { createChordViz } from './chordviz.js';
 import { applyBasePose, chordPoseAt, CHORD_POSE, FRET_POSE } from './handed.js';
@@ -220,6 +220,11 @@ const state = {
   chord: null,
   chordsOpen: false,
   chordsExtended: false,
+  customMode: false,
+  customFrets: [-1, -1, -1, -1, -1, -1],
+  customMatch: null,
+  customViewStart: null,
+  customReturnId: null,
   chordRoot: 'C',
   chordCategory: 'major',
   chordFunction: 'all',
@@ -837,6 +842,18 @@ window.addEventListener('pointerup', (e) => {
   const dt = performance.now() - downInfo.t;
   downInfo = null;
   if (Math.hypot(dx, dy) > 7 || dt > 450) return; // it was a drag
+  if (state.customMode && state.chordsOpen) {
+    const cell = pickCustomCell(e);
+    if (cell) {
+      audio.ensure?.();
+      if (cell.cell && cell.cell.head) toggleCustomHead(cell.string);
+      else if (cell.cell) editCustomFret(cell.string, cell.cell.fret);
+      else if (cell.fret && cell.fret > 0) editCustomFret(cell.string, cell.fret);
+      else toggleCustomHead(cell.string);
+      pulseBody(0.3);
+      return;
+    }
+  }
   const hits = pickAt(e);
   if (state.fretsOpen) {
     const fretHit = hits.find((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard');
@@ -899,8 +916,9 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const hoverString = hits.some((h) => h.object.userData.isStringHit && !state.broken[h.object.userData.stringIndex]);
   const hoverTuner = hits.some((h) => h.object.userData.tunerString !== undefined);
   const hoverFret = state.fretsOpen && hits.some((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard');
+  const hoverCustom = state.customMode && !!pickCustomCell(e);
   const hoverPart = !state.destroyed && hits.some((h) => meshToId.has(h.object) && meshToId.get(h.object) !== 'string');
-  stage.classList.toggle('is-pointing', hoverString || hoverPart || hoverTuner || hoverFret);
+  stage.classList.toggle('is-pointing', hoverString || hoverPart || hoverTuner || hoverFret || hoverCustom);
   stage.classList.toggle('is-tuner', hoverTuner);
 });
 
@@ -1005,6 +1023,14 @@ const cpFnEl = $('#cp-functions');
 const cpExtChips = $('#cp-ext-chips');
 const cpExamples = $('#cp-examples');
 const cpSongsCount = $('#cp-songs-count');
+const cpCustomToggle = $('#cp-custom-toggle');
+const cpCustom = $('#cp-custom');
+const cpCustomResult = $('#cp-custom-result');
+const cpCustomClear = $('#cp-custom-clear');
+const cpCustomMatch = $('#cp-custom-match');
+const cpCustomPrev = $('#cp-custom-prev');
+const cpCustomNext = $('#cp-custom-next');
+const cpCustomWindow = $('#cp-custom-window');
 const chordsToggleBtn = document.querySelector('[data-action="chords"]');
 const KEY_TO_CHORD = Object.fromEntries(BASIC_CHORDS.map((c) => [c.key, c.id]));
 
@@ -1147,6 +1173,7 @@ cpExtChips?.addEventListener('click', (e) => {
 });
 
 function setExtendedMode(on, { reframe = true } = {}) {
+  if (on && state.customMode) exitCustomMode();
   state.chordsExtended = !!on;
   chordsPanel.classList.toggle('extended', state.chordsExtended);
   cpExt.hidden = !state.chordsExtended;
@@ -1297,7 +1324,9 @@ function syncChordUI() {
     b.classList.toggle('active', !!on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  if (chord) {
+  if (chord && state.customMode) {
+    renderCustomEditorUI(chord);
+  } else if (chord) {
     const lc = locChord(chord);
     const generated = !!chord.generated;
     cpName.textContent = chord.name;
@@ -1339,6 +1368,7 @@ function syncChordUI() {
 
 function setChord(id, { strum = false, up = false, quiet = false } = {}) {
   if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
+  if (state.customMode) exitCustomMode({ silent: true });
   if (!state.chordsOpen) openChordPanel(true);
   const base = id ? getChord(id) : null;
   const same = base && state.chord && state.chord.id === base.id;
@@ -1484,6 +1514,7 @@ function computeChordView(poseOverride, freeOverride) {
 
 function closeChordPanel({ restoreCamera = true, skipPose = false } = {}) {
   if (!state.chordsOpen) return;
+  if (state.customMode) exitCustomMode({ silent: true });
   state.chordsOpen = false;
   unlockAutoRotateForMode();
   state.chordAutoFrame = false;
@@ -1523,6 +1554,7 @@ function toggleSong(song) {
   if (songRun && songRun.song.id === song.id) { stopSong(); return; }
   stopSong();
   if (state.destroyed) { toast(t('toast.destroyed')); return; }
+  if (state.customMode) exitCustomMode({ silent: true });
   if (!state.chordsOpen) openChordPanel(true);
   if (state.cutaway) toggleCutaway(false);
   songRun = { song, idx: 0, timer: 0 };
@@ -1576,6 +1608,332 @@ cpStrBtn?.addEventListener('click', () => {
   audio.ensure?.();
   strumChord(state.chord, { velocity: 0.9, spread: 26 });
 });
+
+// ---------------------------------------------------------------------------
+// Custom chord editor: build a fingering on the 3D neck or the SVG diagram
+// ---------------------------------------------------------------------------
+const BASIC_CHORD_IDS = new Set(BASIC_CHORDS.map((c) => c.id));
+const CUSTOM_STRING_NAMES = ['E', 'A', 'D', 'G', 'B', 'e'];
+const NOTE_PC_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const NOTE_PC_NAMES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+function customFretsCopy(frets = state.customFrets) {
+  return [0, 1, 2, 3, 4, 5].map((i) => {
+    const v = Number(frets[i]);
+    return Number.isFinite(v) ? clamp(Math.round(v), -1, 19) : -1;
+  });
+}
+
+function customFingers(frets) {
+  const idx = [];
+  for (let i = 0; i < 6; i++) if (frets[i] > 0) idx.push(i);
+  idx.sort((a, b) => frets[a] - frets[b] || a - b);
+  const fingers = frets.map((f) => (f < 0 ? -1 : 0));
+  idx.forEach((s, k) => { fingers[s] = Math.min(4, k + 1); });
+  return fingers;
+}
+
+function customSoundPcs(frets) {
+  const list = [];
+  for (let i = 0; i < 6; i++) {
+    if (frets[i] < 0) continue;
+    const pc = (OPEN_MIDI[i] + frets[i]) % 12;
+    if (!list.includes(pc)) list.push(pc);
+  }
+  return list;
+}
+
+function chordToneNames(pcs, rootPc) {
+  if (!pcs.length) return [];
+  const ordered = rootPc == null ? pcs : [rootPc, ...pcs.filter((pc) => pc !== rootPc)];
+  const useFlat = rootPc === 1 || rootPc === 3 || rootPc === 8 || rootPc === 10;
+  const names = useFlat ? NOTE_PC_NAMES_FLAT : NOTE_PC_NAMES_SHARP;
+  return ordered.map((pc) => names[pc]);
+}
+
+// The editor always works on a full chord object; when the fingering matches
+// a library chord we borrow its metadata (root, quality, tones, name).
+function buildCustomChord(frets = state.customFrets) {
+  const f = customFretsCopy(frets);
+  const match = recognizeChord(f, { basicIds: BASIC_CHORD_IDS });
+  state.customMatch = match;
+  const base = {
+    id: '__custom__',
+    custom: true,
+    frets: f,
+    fingers: customFingers(f),
+    barre: 0,
+    barreSpan: null,
+    voicings: [],
+    bassString: f.findIndex((v) => v >= 0),
+    name: match ? match.name : t('chords.customUnknown'),
+    root: match ? match.rootId : null,
+    rootPc: match ? match.rootPc : null,
+    quality: match ? match.qualityId : null,
+    generated: false,
+  };
+  if (match) {
+    const lib = getChord(match.id);
+    base.matchedId = match.id;
+    base.matchedName = match.name;
+    base.matchedChord = lib;
+    if (lib) {
+      base.title = lib.generated ? locQuality(match.qualityId).title : (locChord(lib).title || lib.title);
+      base.formula = lib.formula;
+      base.tones = lib.tones;
+      base.category = lib.category;
+      base.function = lib.function;
+    }
+    const pcs = customSoundPcs(f);
+    base.soundNotes = chordToneNames(pcs, match.rootPc);
+  } else {
+    base.matchedId = null;
+    base.matchedName = null;
+    base.matchedChord = null;
+    base.soundNotes = chordToneNames(customSoundPcs(f), null);
+  }
+  base.notes = base.soundNotes.join(' · ');
+  return base;
+}
+
+function activeCustomStart(chord) {
+  if (state.customViewStart != null) return clamp(state.customViewStart, 1, 16);
+  const pos = chord.frets.filter((f) => f > 0);
+  const maxFret = pos.length ? Math.max(...pos) : 1;
+  return maxFret > 4 ? Math.max(1, maxFret - 3) : 1;
+}
+
+function renderCustomEditorUI(chord) {
+  const start = activeCustomStart(chord);
+  state.customViewStart = start;
+  const svgChord = {
+    ...chord,
+    name: chord.name,
+    ariaLabel: t('chords.customDiagramAria', { name: chord.name }),
+  };
+  cpDiagram.innerHTML = chordSVG(svgChord, { interactive: true, start });
+  if (cpName) cpName.textContent = chord.matchedId ? chord.matchedName : t('chords.custom');
+  if (cpFull) {
+    cpFull.textContent = chord.matchedId ? (chord.title || locQuality(chord.quality).title) : t('chords.customUnknown');
+    cpFull.title = '';
+  }
+  const isEmpty = chord.frets.every((f) => f < 0);
+  if (cpDesc) {
+    cpDesc.textContent = isEmpty
+      ? t('chords.customClearTitle')
+      : `${chord.soundNotes.length ? chord.soundNotes.join(' · ') + '. ' : ''}${t('chords.customHintShort')}`;
+  }
+  if (cpExamples) { cpExamples.innerHTML = ''; cpExamples.hidden = true; }
+  if (cpFacts) {
+    const fretsTxt = chord.frets.map((f) => (f < 0 ? 'x' : String(f))).join(' ');
+    const formulaFact = chord.formula ? [[t('chords.formula'), chord.formula]] : [];
+    const facts = [...formulaFact, [t('chords.customFretsTitle'), fretsTxt]];
+    cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+  }
+  // Status line + action buttons
+  if (cpCustomResult) {
+    cpCustomResult.classList.toggle('unknown', !chord.matchedId);
+    cpCustomResult.classList.toggle('empty', isEmpty);
+    cpCustomResult.textContent = !isEmpty && chord.matchedId ? chord.matchedName : t('chords.customUnknown');
+  }
+  if (cpCustomMatch) {
+    cpCustomMatch.hidden = !chord.matchedId;
+    cpCustomMatch.disabled = !chord.matchedId;
+  }
+  if (cpCustomWindow) cpCustomWindow.textContent = t('chords.customWindow', { a: start, b: start + 3 });
+  if (cpCustomPrev) cpCustomPrev.disabled = start <= 1;
+  if (cpCustomNext) cpCustomNext.disabled = start >= 16;
+}
+
+function applyCustomFrets(frets, { quiet = false, animate = false } = {}) {
+  const f = customFretsCopy(frets);
+  state.customFrets = f;
+  if (state.customViewStart != null) {
+    const maxFret = Math.max(1, ...f.filter((v) => v > 0));
+    if (maxFret > state.customViewStart + 3) state.customViewStart = Math.max(1, maxFret - 3);
+  }
+  const chord = buildCustomChord(f);
+  state.chord = chord;
+  chordViz.setChord(chord, state.broken, { animate });
+  syncChordUI();
+  if (!quiet) {
+    // pluck the edited string when the caller knows which one (see edit helpers)
+  }
+  return chord;
+}
+
+function setCustomFret(stringIdx, fret, { quiet = false, pluck = true } = {}) {
+  const i = clamp(Number(stringIdx) | 0, 0, 5);
+  const f = customFretsCopy();
+  const v = Number(fret);
+  f[i] = v < 0 ? -1 : clamp(Math.round(v), 0, 19);
+  const chord = applyCustomFrets(f, { quiet, animate: false });
+  if (pluck) {
+    if (f[i] >= 0) pluckString(i, { fret: f[i], velocity: 0.55 });
+  }
+  return chord;
+}
+
+// Toggle-like editing on the neck: clicking the same fret removes the finger
+// (back to open), clicking another fret moves the finger there.
+function editCustomFret(stringIdx, fret) {
+  const i = clamp(Number(stringIdx) | 0, 0, 5);
+  const f = customFretsCopy();
+  const v = clamp(Math.round(Number(fret)), 0, 19);
+  const next = f[i] === v ? 0 : v;
+  return setCustomFret(i, next);
+}
+
+// Head zone (nut): cycles muted (-1) -> open (0) -> muted (-1).
+function toggleCustomHead(stringIdx, { quiet = false } = {}) {
+  const i = clamp(Number(stringIdx) | 0, 0, 5);
+  const f = customFretsCopy();
+  f[i] = f[i] === 0 ? -1 : 0;
+  const chord = applyCustomFrets(f, { quiet, animate: false });
+  if (f[i] === 0) pluckString(i, { fret: 0, velocity: 0.5 });
+  return chord;
+}
+
+function clearCustomChord() {
+  return applyCustomFrets([-1, -1, -1, -1, -1, -1], { animate: false });
+}
+
+function shiftCustomWindow(delta) {
+  const cur = state.customViewStart || 1;
+  const next = clamp(cur + delta, 1, 16);
+  if (next === cur) return;
+  state.customViewStart = next;
+  if (state.chord && state.customMode) renderCustomEditorUI(state.chord);
+}
+
+function enterCustomMode() {
+  if (state.destroyed) { toast(t('toast.destroyed')); return; }
+  if (!state.chordsOpen) openChordPanel(true);
+  if (state.chordsExtended) setExtendedMode(false, { reframe: false });
+  stopSong();
+  state.customMode = true;
+  state.customReturnId = state.chord && !state.chord.custom ? state.chord.id : null;
+  // Seed the editor from the chord currently shown (or C major as a start).
+  const seed = state.chord && state.chord.frets && state.chord.frets.length === 6
+    ? state.chord.frets
+    : (getChord('C') || CHORDS[0]).frets;
+  state.customFrets = customFretsCopy(seed);
+  state.customViewStart = null;
+  document.body.classList.add('chords-custom');
+  chordsPanel.classList.add('custom');
+  if (!cpCustom) { /* noop */ }
+  if (cpCustom) cpCustom.hidden = false;
+  if (cpCustomToggle) cpCustomToggle.setAttribute('aria-pressed', 'true');
+  chordViz.setEditable(true);
+  applyCustomFrets(state.customFrets, { animate: false });
+  reframeChordPanel();
+}
+
+function exitCustomMode({ silent = false } = {}) {
+  if (!state.customMode) return;
+  state.customMode = false;
+  document.body.classList.remove('chords-custom');
+  chordsPanel.classList.remove('custom');
+  if (cpCustom) cpCustom.hidden = true;
+  if (cpCustomToggle) cpCustomToggle.setAttribute('aria-pressed', 'false');
+  chordViz.setEditable(false);
+  state.customMatch = null;
+  state.customViewStart = null;
+  const backId = state.customReturnId && getChord(state.customReturnId) ? state.customReturnId : CHORDS[0].id;
+  state.customReturnId = null;
+  if (!silent) {
+    // restore a regular library chord when leaving the editor
+    if (state.chord && state.chord.custom) {
+      const chord = getChord(backId);
+      if (chord) {
+        state.chord = withVoicing(chord, state.chordVoicing);
+        chordViz.setChord(state.chord, state.broken);
+        syncChordUI();
+      }
+    }
+  }
+}
+
+function toggleCustomMode() {
+  audio.ensure?.();
+  if (state.customMode) exitCustomMode();
+  else enterCustomMode();
+}
+
+function playCustomChord() {
+  if (!state.customMode || !state.chord) return null;
+  audio.ensure?.();
+  return strumChord(state.chord, { velocity: 0.9, spread: 26 });
+}
+
+function pickMatchedCustomChord() {
+  const match = state.customMatch;
+  if (!match) return null;
+  audio.ensure?.();
+  if (state.customMode) exitCustomMode({ silent: true });
+  return setChord(match.id, { strum: true });
+}
+
+if (cpCustomToggle) cpCustomToggle.addEventListener('click', () => toggleCustomMode());
+cpCustomClear?.addEventListener('click', () => { audio.ensure?.(); clearCustomChord(); });
+cpCustomMatch?.addEventListener('click', () => pickMatchedCustomChord());
+cpCustomPrev?.addEventListener('click', () => shiftCustomWindow(-4));
+cpCustomNext?.addEventListener('click', () => shiftCustomWindow(4));
+cpDiagram?.addEventListener('click', (e) => {
+  if (!state.customMode) return;
+  const hit = e.target.closest('.hit');
+  if (!hit) return;
+  audio.ensure?.();
+  const s = parseInt(hit.dataset.string, 10);
+  if (hit.dataset.kind === 'head') {
+    toggleCustomHead(s);
+  } else {
+    const fr = parseInt(hit.dataset.fret, 10);
+    editCustomFret(s, fr);
+  }
+});
+
+// 3D neck picking in custom mode: click a string/fret cell to place a finger,
+// click the head zone behind the nut to toggle open/muted.
+function customStringFromLocal(local) {
+  const tY = clamp(Math.max(0, local.y) / DIM.saddleY, 0, 1);
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < 6; i++) {
+    const xi = P.nutXs[i] + (P.saddleXs[i] - P.nutXs[i]) * tY;
+    const dd = Math.abs(local.x - xi);
+    if (dd < bestD) { bestD = dd; best = i; }
+  }
+  return best;
+}
+
+function pickCustomCell(e) {
+  guitar.updateMatrixWorld(true);
+  _invGuitar.copy(guitar.matrixWorld).invert();
+  toNDC(e);
+  raycaster.setFromCamera(pointer, camera);
+  const ghost = chordViz.group.children.find((c) => c.name === 'customGhost');
+  const ghits = ghost ? raycaster.intersectObjects(ghost.children, false) : [];
+  if (ghits.length) {
+    const p = ghits[0].point.clone().applyMatrix4(_invGuitar);
+    return {
+      cell: ghits[0].object.userData.ghost || null,
+      point: p,
+      string: customStringFromLocal(p),
+    };
+  }
+  const hits = raycaster.intersectObjects(pickMeshes, false);
+  const surface = hits.find((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard' || meshToId.get(h.object) === 'nut');
+  if (surface) {
+    const local = surface.point.clone().applyMatrix4(_invGuitar);
+    const onNut = meshToId.get(surface.object) === 'nut' || local.y <= 0;
+    if (onNut) {
+      const s0 = customStringFromLocal({ x: local.x, y: 0 });
+      return { cell: null, point: local, string: s0, fret: 0 };
+    }
+    return { cell: null, point: local, string: customStringFromLocal(local), fret: fretFromY(local.y) };
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Fret-play mode: horizontal pose, click any fret/string, highlight it
@@ -1900,4 +2258,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, recognizeChord, openCustomChord: () => { if (!state.customMode) enterCustomMode(); return state.chord; }, closeCustomChord: () => { if (state.customMode) exitCustomMode(); return state.chord; }, toggleCustomMode, setCustomFret: (s, f, opts) => setCustomFret(s, f, opts), editCustomFret: (s, f) => editCustomFret(s, f), toggleCustomHead: (s) => toggleCustomHead(s), setCustomFrets: (frets) => applyCustomFrets(frets, { animate: false }), clearCustomChord: () => clearCustomChord(), getCustomChord: () => (state.customMode ? state.chord : null), getCustomMatch: () => state.customMatch, playCustomChord: () => playCustomChord(), pickCustomChord: () => pickMatchedCustomChord(), setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };

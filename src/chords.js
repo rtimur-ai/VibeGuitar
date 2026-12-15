@@ -174,14 +174,18 @@ export function getChord(id) {
 }
 
 // SVG fingering diagram: 6 strings (low E on the left), 4 frets, shifts up for higher positions.
-export function chordSVG(chord) {
+// opts.interactive adds hit zones for manual editing (cells + head zone per string);
+// opts.start overrides the first fret shown in the 4-fret window.
+export function chordSVG(chord, opts = {}) {
   const W = 244, H = 196;
   const left = 36, top = 46, sg = 28, fg = 32, nFrets = 4;
   const body = [];
   const strX = (i) => left + i * sg;
   const posFrets = chord.frets.filter((f) => f > 0);
   const maxFret = posFrets.length ? Math.max(...posFrets) : 1;
-  const start = maxFret > nFrets ? Math.max(1, maxFret - nFrets + 1) : 1;
+  const start = opts.start
+    ? Math.max(1, Math.min(16, Math.round(opts.start)))
+    : (maxFret > nFrets ? Math.max(1, maxFret - nFrets + 1) : 1);
   const yFor = (f) => top + (f - start + 0.5) * fg;
 
   if (chord.barre) {
@@ -229,5 +233,23 @@ export function chordSVG(chord) {
   }
   body.push(`<text class="pos" x="${left - 22}" y="${top + 14}">${start}</text>`);
   body.push(`<text class="pos" x="${left - 22}" y="${top + fg * nFrets - 4}">${start + nFrets - 1}</text>`);
-  return `<svg class="chord-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Аппликатура ${chord.name}">${body.join('')}</svg>`;
+  if (opts.interactive) {
+    const hit = [];
+    // head zone above the nut: toggles open / muted
+    for (let i = 0; i < 6; i++) {
+      const x = strX(i);
+      hit.push(`<rect class="hit hit-head" data-string="${i}" data-kind="head" x="${x - sg / 2}" y="${top - 34}" width="${sg}" height="32"/>`);
+    }
+    // playable frets: every cell in the visible window
+    for (let j = 0; j < nFrets; j++) {
+      const f = start + j;
+      for (let i = 0; i < 6; i++) {
+        const x = strX(i);
+        hit.push(`<rect class="hit hit-cell" data-string="${i}" data-fret="${f}" x="${x - sg / 2}" y="${top + j * fg}" width="${sg}" height="${fg}"/>`);
+      }
+    }
+    body.push(`<g class="hit-layer">${hit.join('')}</g>`);
+  }
+  const cls = `chord-svg${opts.interactive ? ' interactive' : ''}`;
+  return `<svg class="${cls}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${chord.ariaLabel || `Аппликатура ${chord.name}`}">${body.join('')}</svg>`;
 }
