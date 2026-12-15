@@ -14,38 +14,25 @@ export const DIM = {
   topThickness: 2.8,
 };
 
-// Body outline as four cubic Bezier segments for the right half (+X),
-// mirrored to the left. Proportions follow a classical (Torres-style) guitar:
-// body length 495 mm (y 322..817), lower bout 366 mm (max at y ~670),
-// waist 238 mm (y ~560), upper bout 290 mm (max at y ~420). Mirroring a
-// single smooth half gives a symmetric silhouette with exactly two inflection
-// points per side (upper bout -> waist -> lower bout) and no flat facets.
-const BODY_SEGMENTS = [
-  [[0, 322], [85, 322], [145, 358], [145, 420]],       // upper bout shoulder -> widest point
-  [[145, 420], [145, 478], [119, 515], [119, 560]],    // upper bout -> waist
-  [[119, 560], [119, 600], [183, 622], [183, 670]],    // waist -> lower bout
-  [[183, 670], [183, 740], [95, 817], [0, 817]],       // lower bout -> bottom centre
+// Body outline control points (mm): x = half-width, y = along the body.
+// Starts at the top centre (upper bout shoulder next to the neck), rounds the
+// upper bout, narrows at the waist, swells into the lower bout and closes at
+// the bottom centre. Centripetal Catmull-Rom avoids overshoot and flat cuts.
+const BODY_PROFILE = [
+  [0, 322], [62, 326], [108, 342], [131, 372], [136, 398],
+  [131, 436], [124, 470], [119.5, 505], [118.5, 530],
+  [121, 565], [130, 600], [144, 636], [153, 672], [156, 706],
+  [152, 744], [139, 776], [112, 800], [64, 813], [0, 817],
 ];
 
 let _bodyCurve = null;
 function bodyCurve() {
   if (_bodyCurve) return _bodyCurve;
-  const path = new THREE.CurvePath();
-  const vec = ([x, y]) => new THREE.Vector3(x, y, 0);
-  for (const seg of BODY_SEGMENTS) {
-    path.add(new THREE.CubicBezierCurve3(...seg.map(vec)));
-  }
-  for (let i = BODY_SEGMENTS.length - 1; i >= 0; i--) {
-    const seg = BODY_SEGMENTS[i];
-    path.add(new THREE.CubicBezierCurve3(
-      vec([-seg[3][0], seg[3][1]]),
-      vec([-seg[2][0], seg[2][1]]),
-      vec([-seg[1][0], seg[1][1]]),
-      vec([-seg[0][0], seg[0][1]]),
-    ));
-  }
-  _bodyCurve = path;
-  return path;
+  const full = [];
+  for (let i = 0; i < BODY_PROFILE.length; i++) full.push(new THREE.Vector3(BODY_PROFILE[i][0], BODY_PROFILE[i][1], 0));
+  for (let i = BODY_PROFILE.length - 2; i >= 1; i--) full.push(new THREE.Vector3(-BODY_PROFILE[i][0], BODY_PROFILE[i][1], 0));
+  _bodyCurve = new THREE.CatmullRomCurve3(full, true, 'centripetal', 0.5);
+  return _bodyCurve;
 }
 
 let _halfTable = null;

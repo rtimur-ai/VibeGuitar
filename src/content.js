@@ -156,7 +156,7 @@ export const HOTSPOTS = [
   { id: 'tuners',    pos: [78, -128, 60],  side: 'right', yaw: 0, n: [0.45, 0.15, 0.88] },
   { id: 'strings',   pos: [12, 150, 74],   side: 'right', yaw: 0 },
   { id: 'neck',      pos: [-40, 130, 18],  side: 'left',  yaw: 0 },
-  { id: 'sides',     pos: [-136, 600, 20], side: 'left',  yaw: 0, n: [-0.96, 0, 0.28], show: (cam) => cam.position.z > -100 },
+  { id: 'sides',     pos: [-149, 600, 20], side: 'left',  yaw: 0, n: [-0.96, 0, 0.28], show: (cam) => cam.position.z > -100 },
   { id: 'back',      pos: [0, 610, -56],   side: 'right', yaw: 0, n: [0, 0, -1], show: (cam, st) => cam.position.z < -350 && !st.cutaway },
   { id: 'bracing',   pos: [0, 555, 44],    side: 'right', yaw: 0, show: (cam, st) => st.cutaway },
 ];

@@ -1406,7 +1406,7 @@ function computeChordView(poseOverride, freeOverride) {
   dummy.position.set(pose.px, pose.py, pose.pz);
   dummy.updateMatrixWorld(true);
   const corners = [];
-  for (const x of [-184, 184]) for (const y of [-158, 820]) for (const z of [-50, 64]) {
+  for (const x of [-158, 158]) for (const y of [-158, 820]) for (const z of [-50, 64]) {
     corners.push(new THREE.Vector3(x, y, z).applyMatrix4(dummy.matrixWorld));
   }
   const center = new THREE.Vector3();
