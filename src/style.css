@@ -236,7 +236,8 @@ canvas { display: block; }
 .app-version {
   position: absolute; left: 16px; bottom: 10px; z-index: 5;
   font-family: var(--sans); font-size: 9px; letter-spacing: 0.18em;
-  color: rgba(226, 214, 198, 0.34); pointer-events: none; user-select: none;
+  color: rgba(232, 220, 202, 0.62); pointer-events: none; user-select: none;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
   text-transform: uppercase;
 }
 
