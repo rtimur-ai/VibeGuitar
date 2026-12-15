@@ -690,7 +690,8 @@ export function buildGuitar() {
         mark.position.set(side * 30.2, 6.5, 0);
         shaftGroup.add(mark);
 
-        const strIdx = side < 0 ? i : 3 + i;
+        // Mirror of the old handedness: low E (string 0) anchors on the +X side.
+        const strIdx = side > 0 ? i : 3 + i;
         // fat invisible hit proxy around the paddle so the tuner is easy to grab
         const hit = new THREE.Mesh(new THREE.SphereGeometry(14, 12, 10), matTunerHit);
         hit.position.set(side * 60, ly, -15);
@@ -867,7 +868,7 @@ export function buildGuitar() {
     bridgeGroup.add(tie);
 
     for (let i = 0; i < 6; i++) {
-      const x = (i - 2.5) * 10.6;
+      const x = (2.5 - i) * 10.6;
       const bead = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 9.2, 10), matNut);
       bead.rotation.x = Math.PI / 2;
       bead.position.set(x, BY + 12.2, zTop + 10.3);
@@ -884,8 +885,10 @@ export function buildGuitar() {
   }
 
   // --- Strings ---
-  const nutXs = [-21.5, -13.2, -4.8, 4.8, 13.2, 21.5];      // low E .. high E
-  const saddleXs = [-29.5, -17.7, -5.9, 5.9, 17.7, 29.5];
+  // low E .. high E (string 0 = low E). Low E sits at +X locally so that in
+  // the upright base pose (rotation.z = PI) it appears on the viewer's left.
+  const nutXs = [21.5, 13.2, 4.8, -4.8, -13.2, -21.5];
+  const saddleXs = [29.5, 17.7, 5.9, -5.9, -17.7, -29.5];
   const stringSpecs = [
     { label: 'E', freq: 82.407, r: 0.95, wound: true },
     { label: 'A', freq: 110.0, r: 0.82, wound: true },
@@ -944,7 +947,7 @@ export function buildGuitar() {
   // Headstock string runs: nut -> rollers
   {
     for (let i = 0; i < 6; i++) {
-      const side = i < 3 ? -1 : 1;
+      const side = i < 3 ? 1 : -1;
       const local = new THREE.Vector3(side * 15, TUNER_YS[i % 3], -8);
       const rollerWorld = local.clone().applyMatrix4(parts.headPlate.matrixWorld);
       const start = new THREE.Vector3(nutXs[i], 0, topZ + 0.6 + 6.2 / 2 + stringSpecs[i].r + 0.55);

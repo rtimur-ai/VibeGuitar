@@ -1,37 +1,45 @@
-// Right-handed guitar pose: neck to the left, body to the right, low E on top
-// when viewed from the player's side. The model is authored with X across the
-// body and +Y toward the bridge, so rotating -90° about Z gives that layout.
-export const RIGHT_HAND = {
-  rotationZ: -Math.PI / 2,
-  position: [-312.5, 0, 0],
+// The model is authored with X across the body and +Y toward the bridge.
+// Base "study" pose: the guitar stands upright (neck up, body down), deck
+// facing +Z. With rotation.z = PI the string order is mirrored so low E
+// (string 0) sits on the viewer's left and high e on the right — a standard
+// right-handed guitar seen from the front.
+export const BASE_POSE = {
+  rotationZ: Math.PI,
+  position: [0, 312, 0],
 };
 
-export function applyHandedness(guitar, { right = true } = {}) {
-  if (right) {
-    guitar.rotation.z = RIGHT_HAND.rotationZ;
-    guitar.position.set(...RIGHT_HAND.position);
-  } else {
-    guitar.rotation.z = Math.PI;
-    guitar.position.set(0, 312, 0);
-  }
+export function applyBasePose(guitar) {
+  guitar.rotation.z = BASE_POSE.rotationZ;
+  guitar.position.set(...BASE_POSE.position);
   guitar.updateMatrixWorld(true);
 }
 
-// Legacy showcase coordinates assumed rotation PI + position (0, 312, 0).
-// Convert camera points defined there into the right-handed layout (rotation
-// -PI/2): delta = +PI/2 about Z, plus the new model offset.
-const OLD_POS = [0, 312, 0];
-export function convertLegacyPoint([x, y, z]) {
-  const dx = x - OLD_POS[0], dy = y - OLD_POS[1];
-  return [-dy + RIGHT_HAND.position[0], dx + RIGHT_HAND.position[1], z + RIGHT_HAND.position[2]];
-}
-
-// Chord-mode "player's eye" pose: the instrument turns slightly on its pivot
-// (headstock up-left, body down-right) and tips its top toward the camera,
-// as if you were looking down at the guitar in your hands.
+// Chord-mode "player's eye" pose: from the upright base the instrument swings
+// a quarter turn (neck left, body right) and tips its soundboard toward the
+// camera. The swing pivots around local (0, pivotLocalY, 0) so the guitar
+// turns in place instead of sliding.
 export const CHORD_POSE = {
-  deltaZ: -0.35,
+  deltaZ: Math.PI / 2,
   tiltX: -0.66,
-  pivot: [67.5, 0, 0],
+  // World point the local pivot maps to at t=0 (BASE position of local (0, 380, 0)).
+  pivot: [0, -68, 0],
   pivotLocalY: 380,
 };
+
+// Pose for chord-mode blend t in [0, 1]. Rotation order is XYZ (THREE default),
+// so the Z swing orients the neck and the X tilt leans the deck to the camera.
+export function chordPoseAt(t) {
+  const d = CHORD_POSE.deltaZ * t;
+  const rz = BASE_POSE.rotationZ + d;
+  const rx = CHORD_POSE.tiltX * t;
+  const L = CHORD_POSE.pivotLocalY;
+  const cy = Math.cos(rz), sy = Math.sin(rz);
+  const ca = Math.cos(rx), sa = Math.sin(rx);
+  return {
+    rx,
+    rz,
+    px: CHORD_POSE.pivot[0] + L * sy,
+    py: CHORD_POSE.pivot[1] - L * cy * ca,
+    pz: CHORD_POSE.pivot[2] - L * cy * sa,
+  };
+}

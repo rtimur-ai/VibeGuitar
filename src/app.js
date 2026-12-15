@@ -7,7 +7,7 @@ import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
 import { CHORDS, SONGS, getChord, chordSVG } from './chords.js';
 import { createChordViz } from './chordviz.js';
-import { applyHandedness, convertLegacyPoint, RIGHT_HAND, CHORD_POSE } from './handed.js';
+import { applyBasePose, chordPoseAt } from './handed.js';
 
 const $ = (sel) => document.querySelector(sel);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -134,21 +134,8 @@ scene.add(spot.target);
 // Guitar model
 // ---------------------------------------------------------------------------
 const guitar = buildGuitar();
-applyHandedness(guitar, { right: true });   // right-handed: neck to the left, body to the right
+applyBasePose(guitar);   // upright study pose: neck up, right-handed string order
 scene.add(guitar);
-
-// Camera views in content.js were authored for the old vertical pose; map them
-// into the right-handed layout so every preset frames the same part.
-for (const v of Object.values(VIEWS)) {
-  v.pos = convertLegacyPoint(v.pos);
-  v.target = convertLegacyPoint(v.target);
-}
-for (const v of Object.values(PART_VIEW)) {
-  if (typeof v === 'string' || !Array.isArray(v.pos)) continue;
-  v.pos = convertLegacyPoint(v.pos);
-  v.target = convertLegacyPoint(v.target);
-}
-guitar.updateMatrixWorld(true);
 const P = guitar.userData.parts;
 const D = guitar.userData.dims;
 const rootOffsetY = guitar.position.y;
@@ -1050,13 +1037,10 @@ function openChordPanel(focusView = true) {
 // In chords mode the guitar turns on its pivot and tips its top toward the
 // camera so it reads like an instrument in the player's hands.
 function applyChordPose(t) {
-  const d = CHORD_POSE.deltaZ * t;
-  guitar.rotation.z = RIGHT_HAND.rotationZ + d;
-  guitar.rotation.x = CHORD_POSE.tiltX * t;
-  // keep the pivot at a fixed world point so the instrument swings rather than slides
-  guitar.position.x = CHORD_POSE.pivot[0] - CHORD_POSE.pivotLocalY * Math.cos(d);
-  guitar.position.y = CHORD_POSE.pivot[1] - CHORD_POSE.pivotLocalY * Math.sin(d);
-  guitar.position.z = CHORD_POSE.pivot[2];
+  const p = chordPoseAt(t);
+  guitar.rotation.z = p.rz;
+  guitar.rotation.x = p.rx;
+  guitar.position.set(p.px, p.py, p.pz);
 }
 function setChordTilt(v) {
   state.chordTiltFrom = state.chordTilt;
@@ -1085,14 +1069,10 @@ function computeChordView() {
   const nx0 = (free.l / W) * 2 - 1, nx1 = (free.r / W) * 2 - 1;
   const nyTop = 1 - (free.t / H) * 2, nyBot = 1 - (free.b / H) * 2;
 
-  const d = CHORD_POSE.deltaZ;
+  const pose = chordPoseAt(1);
   const dummy = new THREE.Object3D();
-  dummy.rotation.set(CHORD_POSE.tiltX, 0, RIGHT_HAND.rotationZ + d);
-  dummy.position.set(
-    CHORD_POSE.pivot[0] - CHORD_POSE.pivotLocalY * Math.cos(d),
-    CHORD_POSE.pivot[1] - CHORD_POSE.pivotLocalY * Math.sin(d),
-    CHORD_POSE.pivot[2]
-  );
+  dummy.rotation.set(pose.rx, 0, pose.rz);
+  dummy.position.set(pose.px, pose.py, pose.pz);
   dummy.updateMatrixWorld(true);
   const corners = [];
   for (const x of [-162, 162]) for (const y of [-198, 824]) for (const z of [-56, 74]) {
