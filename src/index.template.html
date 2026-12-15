@@ -84,7 +84,22 @@
     </div>
     <div class="cp-toolbar">
       <div class="cp-chips" id="cp-chips" role="tablist" aria-label="Выбрать аккорд" data-i18n-aria="chords.selectAria"></div>
+      <button class="cp-ext-toggle" id="cp-custom-toggle" type="button" aria-pressed="false" aria-controls="cp-custom" title="Собрать свой аккорд на грифе или схеме" data-i18n-title="chords.customTitle"><span class="cp-ext-dot" aria-hidden="true"></span><span class="cp-ext-lbl" data-i18n="chords.custom">Свой аккорд</span></button>
       <button class="cp-ext-toggle" id="cp-ext-toggle" type="button" aria-pressed="false" aria-controls="cp-ext" title="Конструктор аккордов" data-i18n-title="chords.extTitle"><span class="cp-ext-dot" aria-hidden="true"></span><span class="cp-ext-lbl" data-i18n="chords.ext">Расширенные</span></button>
+    </div>
+    <div class="cp-ext cp-custom" id="cp-custom" hidden>
+      <div class="cp-custom-head">
+        <span class="cp-filter-label cp-custom-label" data-i18n="chords.customEditor">Редактор аккорда</span>
+        <span class="cp-custom-result" id="cp-custom-result" aria-live="polite"></span>
+        <span class="cp-custom-nav" role="group" aria-label="Лады схемы" data-i18n-aria="chords.customWindowTitle">
+          <button class="cp-custom-btn cp-custom-arrow" id="cp-custom-prev" type="button" title="Предыдущие лады" data-i18n-title="chords.customWindowPrev" aria-label="Предыдущие лады" data-i18n-aria="chords.customWindowPrev">‹</button>
+          <span class="cp-custom-window" id="cp-custom-window"></span>
+          <button class="cp-custom-btn cp-custom-arrow" id="cp-custom-next" type="button" title="Следующие лады" data-i18n-title="chords.customWindowNext" aria-label="Следующие лады" data-i18n-aria="chords.customWindowNext">›</button>
+        </span>
+        <button class="cp-custom-btn" id="cp-custom-clear" type="button" title="Сбросить все струны в заглушённые" data-i18n-title="chords.customClearTitle" data-i18n="chords.customClear">Очистить</button>
+        <button class="cp-custom-btn" id="cp-custom-match" type="button" hidden title="Выбрать распознанный аккорд из библиотеки" data-i18n-title="chords.customMatchTitle" data-i18n="chords.customMatch">Выбрать</button>
+      </div>
+      <p class="cp-custom-hint" data-i18n="chords.customHint">Клик по ладу на грифе или схеме ставит палец, клик по порожку переключает струну между открытой и заглушённой.</p>
     </div>
     <div class="cp-ext" id="cp-ext" hidden>
       <div class="cp-filter">

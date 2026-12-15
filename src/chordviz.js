@@ -46,6 +46,48 @@ export function createChordViz({ guitar, D, P }) {
   });
   const matMute = new THREE.MeshStandardMaterial({ color: 0xb57352, roughness: 0.6, metalness: 0.1 });
   const matLine = new THREE.MeshStandardMaterial({ color: 0x140d08, roughness: 0.9 });
+  // ghost cells shown while the custom chord editor is on
+  const matGhost = new THREE.MeshBasicMaterial({ color: 0xe8c48f, transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide });
+  const matGhostHead = new THREE.MeshBasicMaterial({ color: 0xe8c48f, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
+  const ghostGeo = new THREE.PlaneGeometry(1, 1);
+
+  let editable = false;
+  let ghostGroup = null;
+
+  function buildGhost() {
+    ghostGroup = new THREE.Group();
+    ghostGroup.name = 'customGhost';
+    const t = 0.78; // plane half-height: the local quad spans -t..t of the cell
+    for (let i = 0; i < 6; i++) {
+      // head zone right behind the nut: open / muted toggle
+      {
+        const len = 12;
+        const y0 = -len;
+        const w = 7.2;
+        const p0 = stringPoint(i, y0);
+        const p1 = stringPoint(i, -0.5);
+        const g = new THREE.Mesh(ghostGeo, matGhostHead);
+        g.position.set((p0.x + p1.x) / 2, (y0 - 0.5) / 2, Math.max(p0.z, p1.z) + 1.2);
+        const dx = p1.x - p0.x, dy = p1.y - p0.y;
+        g.scale.set(Math.hypot(dx, dy), w, 1);
+        g.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+        g.userData.ghost = { string: i, head: true };
+        ghostGroup.add(g);
+      }
+      for (let f = 1; f <= 19; f++) {
+        const a = stringPoint(i, f <= 1 ? 0 : fretY(f - 1));
+        const b = stringPoint(i, fretY(f));
+        const g = new THREE.Mesh(ghostGeo, matGhost);
+        g.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2 + 1.2);
+        const dx = b.x - a.x, dy = b.y - a.y;
+        g.scale.set(Math.hypot(dx, dy) * t, 7.2, 1);
+        g.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+        g.userData.ghost = { string: i, fret: f };
+        ghostGroup.add(g);
+      }
+    }
+    group.add(ghostGroup);
+  }
 
   const texCache = new Map();
   function digitMat(d) {
@@ -91,10 +133,18 @@ export function createChordViz({ guitar, D, P }) {
 
   function clear() {
     for (const child of [...group.children]) group.remove(child);
+    ghostGroup = null;
     markerByString.clear();
     labels.length = 0;
     anim = [];
     current = null;
+  }
+
+  function setEditable(on) {
+    editable = !!on;
+    if (editable && !ghostGroup) buildGhost();
+    if (!editable && ghostGroup) { group.remove(ghostGroup); ghostGroup = null; }
+    if (ghostGroup) ghostGroup.visible = editable;
   }
 
   // Finger numbers are billboarded to the camera so they stay readable no
@@ -109,11 +159,12 @@ export function createChordViz({ guitar, D, P }) {
     for (const l of labels) l.quaternion.copy(_qInv);
   }
 
-  function setChord(chord, broken = brokenArr) {
+  function setChord(chord, broken = brokenArr, opts = {}) {
     clear();
     brokenArr = broken;
     if (!chord) return;
     current = chord;
+    const animate = opts.animate !== false;
     for (let i = 0; i < 6; i++) {
       const f = chord.frets[i];
       const marker = new THREE.Group();
@@ -154,8 +205,10 @@ export function createChordViz({ guitar, D, P }) {
         }
       }
       group.add(marker);
-      anim.push({ marker, delay: i * 0.035, t: 0, groupScale: false });
-      for (const ch of marker.children) ch.scale.setScalar(0.001);
+      if (animate) {
+        anim.push({ marker, delay: i * 0.035, t: 0, groupScale: false });
+        for (const ch of marker.children) ch.scale.setScalar(0.001);
+      }
     }
 
     if (chord.barre) {
@@ -179,9 +232,12 @@ export function createChordViz({ guitar, D, P }) {
       barGroup.add(bar, label);
       labels.push(label);
       group.add(barGroup);
-      anim.push({ marker: barGroup, delay: 0.12, t: 0, groupScale: true });
-      barGroup.scale.setScalar(0.001);
+      if (animate) {
+        anim.push({ marker: barGroup, delay: 0.12, t: 0, groupScale: true });
+        barGroup.scale.setScalar(0.001);
+      }
     }
+    if (editable) buildGhost();
   }
 
   function setBroken(broken) {
@@ -216,6 +272,7 @@ export function createChordViz({ guitar, D, P }) {
     setChord,
     clear,
     setBroken,
+    setEditable,
     update,
     get chord() { return current; },
     stringPoint,

@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 80 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 100 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -33,7 +33,7 @@ npm run check        # headless Chromium: 80 проверок (нужен /usr/b
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (80 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (100 проверок). |
 
 ## Версионирование инструмента
 
@@ -246,6 +246,44 @@ npm run check        # headless Chromium: 80 проверок (нужен /usr/b
   `chords.voicingTitle`, `chords.voicingAuto`, `chords.fretsRange`,
   `chords.extTitle`. Примеры названий песен — латиницей (не переводятся),
   подписи исполнителей/описания — в `examples` обоих словарей.
+
+## Ручной редактор аккорда (custom mode)
+
+- Кнопка `#cp-custom-toggle` («Свой аккорд» / «Custom chord», `aria-pressed`) в `.cp-toolbar`
+  рядом с `#cp-ext-toggle`. Открывает `#cp-custom` (`.cp-ext.cp-custom`) и класс
+  `chords-panel.custom` / `body.chords-custom`; блок песен и `.cp-ext` при этом скрыты.
+  Повторное нажатие, закрытие панели, выбор обычного аккорда (`setChord`), песня и
+  `setExtendedMode(true)` выключают редактор и возвращают обычный аккорд
+  (`state.customReturnId`). В `#cp-custom` — строка статуса `#cp-custom-result`
+  (распознанное имя или `chords.customUnknown`), переключатель видимых ладов схемы
+  `‹ #cp-custom-window ›`, «Очистить» (`#cp-custom-clear` → все струны `-1`) и
+  «Выбрать» (`#cp-custom-match` → `setChord` распознанного аккорда).
+- Черновик — `state.customFrets` (`-1` заглушена, `0` открытая, `1…19` лад). Клик по
+  клетке лада ставит лад; повторный клик по тому же ладу снимает палец в открытую;
+  клик по другому ладу переносит палец. Клик по зоне порожка (над порожком в SVG,
+  зона за порожком на 3D-грифе) переключает струну `0 ↔ -1`. Кнопки `‹ ›` листают
+  окно схемы на 1 лад (`shiftCustomWindow(±1)`, окно 2–5 и т.д.). В режимах аккордов
+  и ладов клик по грифу/корпусу не выбирает деталь и не уводит камеру (`pointerup`
+  выходит до `selectPart`).
+- SVG-схема — `chordSVG(chord, { interactive: true, start })` в `src/chords.js`: добавляет
+  `.hit-layer` с `.hit-cell[data-string][data-fret]` и `.hit-head[data-string]`.
+  3D-ввод — призрачные `.ghost`-меши в `chordViz.setEditable(true)` (визуальная подсветка
+  клеток) и `pickCustomCell(e)` в `app.js`, который переводит клик в локальные координаты
+  гитары (`updateMatrixWorld` + обратная матрица) и определяет струну/лад; клики в
+  custom mode обрабатываются в `pointerup` ДО `pluckString`/выбора деталей, `fretsOpen`
+  не затрагивается.
+- Распознавание — чистая `recognizeChord(frets, { basicIds })` в `src/chordgen.js`:
+  pitch classes звучащих струн должны быть подмножеством ступеней качества, обязательны
+  тоника и все не-опциональные ступени (`optionalDegrees`, квинта может опускаться в
+  септаккордах/надстройках); скоринг предпочитает точный набор, тонику в басу, более
+  простые качества и базовые аккорды. При отсутствии совпадения — «Не определено»/«Unknown».
+- `window.__guitar`: `openCustomChord`, `closeCustomChord`, `toggleCustomMode`,
+  `setCustomFret(s, f)`, `setCustomFrets(frets)`, `editCustomFret`, `toggleCustomHead`,
+  `clearCustomChord`, `getCustomChord`, `getCustomMatch`, `playCustomChord`,
+  `pickCustomChord`, `recognizeChord`.
+- Ключи i18n (`ui`): `chords.custom`, `customTitle`, `customEditor`, `customClear`,
+  `customClearTitle`, `customMatch`, `customMatchTitle`, `customUnknown`, `customHint`,
+  `customHintShort`, `customWindow*`, `customDiagramAria`, `customFretsTitle`.
 
 ## Грабли и выученные уроки
 
