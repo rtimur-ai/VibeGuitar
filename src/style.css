@@ -517,10 +517,8 @@ body.chords-open .views { opacity: 0.25; pointer-events: none; }
 .cp-custom-btn[hidden] { display: none; }
 .cp-custom-btn#cp-custom-match { border-color: rgba(226,176,106,0.7); color: var(--accent); background: rgba(60,43,24,0.6); }
 .cp-custom-arrow { width: 26px; padding: 0; font-size: 14px; line-height: 1; }
-.cp-custom-hint { margin: 0; font-size: 10.5px; line-height: 1.45; color: rgba(226, 214, 198, 0.6); letter-spacing: 0.02em; }
 .chords-panel.custom .cp-ext-toggle#cp-custom-toggle { border-color: rgba(226,176,106,0.7); color: var(--accent); background: rgba(60,43,24,0.6); }
 .chords-panel.custom .cp-ext-toggle#cp-custom-toggle .cp-ext-dot { background: var(--accent); box-shadow: 0 0 8px rgba(226,176,106,0.8); }
-.chords-panel.custom .cp-songs-block { display: none; }
 .chords-panel.custom .cp-main { margin-top: 2px; }
 .cp-ext { margin-bottom: 14px; display: flex; flex-direction: column; gap: 9px; }
 .cp-ext[hidden] { display: none; }
@@ -616,29 +614,6 @@ body.chords-open .views { opacity: 0.25; pointer-events: none; }
 .cp-strum:hover { filter: brightness(1.08); }
 .cp-strum:active, .cp-strum.plucked { transform: scale(0.95); }
 .cp-strum svg { width: 17px; height: 17px; }
-.cp-songs-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.cp-songs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.cp-songs-label { font-size: 8.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
-.cp-songs-count { font-size: 9.5px; color: var(--muted); letter-spacing: 0.06em; }
-.cp-songs {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
-  max-height: 130px; overflow-y: auto; padding-right: 3px;
-  scrollbar-width: thin; scrollbar-color: rgba(226,176,106,0.4) transparent;
-  -webkit-overflow-scrolling: touch;
-}
-.cp-songs::-webkit-scrollbar { width: 5px; }
-.cp-songs::-webkit-scrollbar-thumb { background: rgba(226,176,106,0.4); border-radius: 3px; }
-.cp-songs::-webkit-scrollbar-track { background: transparent; }
-.cp-song {
-  width: 100%; min-width: 0; padding: 5px 8px; border-radius: 9px; border: 1px solid var(--line);
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 5px;
-  text-align: left; font-size: 10px; color: var(--ink);
-  background: rgba(244, 234, 217, 0.03); transition: border-color .2s, background .2s, color .2s;
-}
-.cp-song-play { color: var(--accent); font-size: 8px; line-height: 1; }
-.cp-song-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cp-song small { grid-column: 1 / -1; color: var(--muted); font-size: 9px; letter-spacing: 0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* Extended mode is denser so the whole panel fits a desktop viewport. */
 .chords-panel.extended { padding: 15px 22px 12px; }
 .chords-panel.extended .cp-head { margin-bottom: 4px; }
@@ -659,13 +634,12 @@ body.chords-open .views { opacity: 0.25; pointer-events: none; }
 .chords-panel.extended .cp-main { gap: 16px; }
 .chords-panel.extended .cp-foot { margin-top: 9px; padding-top: 8px; }
 .chords-panel.extended .cp-strum { height: 36px; padding: 0 16px; font-size: 12px; }
-.chords-panel.extended .cp-songs-block { margin-top: 9px; padding-top: 8px; }
-.chords-panel.extended .cp-songs { max-height: 72px; }
 .chords-panel.extended .cp-hint { display: none; }
-.cp-song:hover { border-color: var(--line-strong); background: rgba(244,234,217,0.07); }
-.cp-song.playing { border-color: rgba(226,176,106,0.7); color: var(--accent); background: rgba(60,43,24,0.6); }
-.cp-song.playing small { color: var(--accent); }
 .cp-hint { margin-top: 10px; font-size: 10px; letter-spacing: 0.05em; color: rgba(226, 214, 198, 0.55); text-align: center; }
+.cp-hint-custom { display: none; }
+.chords-panel.custom .cp-hint-normal { display: none; }
+.chords-panel.custom .cp-hint-custom { display: inline; }
+.chords-panel.custom .cp-hint { display: block; }
 .cp-hint kbd {
   font-family: var(--sans); font-size: 9px; padding: 2px 5px; border-radius: 4px;
   border: 1px solid var(--line); background: rgba(20,16,12,0.55); color: var(--muted);
@@ -688,12 +662,8 @@ body.chords-open .dock { bottom: 18px; }
   .cp-facts .fact-voicing span { margin-bottom: 2px; }
   .cp-voicing-btn { height: 24px; min-width: 38px; font-size: 10px; padding: 0 6px; }
   .cp-foot { flex-wrap: wrap; margin-top: 8px; padding-top: 8px; }
-  .cp-songs-block { margin-top: 8px; padding-top: 8px; }
-  .cp-songs { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: none; overflow: visible; }
   .chords-panel.extended { padding: 12px 14px 9px; }
   .chords-panel.extended .cp-head h2 { font-size: 26px; }
-  .cp-song { padding: 5px 7px; font-size: 10px; }
-  .cp-song small { font-size: 8.5px; }
   .cp-examples { display: none; }
   .cp-toolbar { margin-bottom: 10px; gap: 8px; }
   .cp-ext-toggle { height: 30px; padding: 0 10px; font-size: 10.5px; }
@@ -737,7 +707,6 @@ body.chords-open .dock { bottom: 18px; }
   .cp-custom-result { font-size: 15px; }
   .cp-custom-btn { height: 22px; padding: 0 6px; font-size: 9px; }
   .cp-custom-window { min-width: 52px; font-size: 8px; }
-  .cp-custom-hint { display: none; }
   .cp-ext { margin-bottom: 6px; gap: 5px; }
   .cp-filter { flex-direction: column; gap: 3px; }
   .cp-filter-label { width: auto; padding-top: 0; font-size: 7.5px; }
@@ -748,14 +717,8 @@ body.chords-open .dock { bottom: 18px; }
   .cp-type { height: 22px; padding: 0 6px; font-size: 9px; }
   .cp-chips-ext .cp-chip { height: 26px; font-size: 14px; padding: 0 8px; }
   .cp-examples { display: none; }
-  .cp-songs-block { margin-top: 6px; padding-top: 6px; }
-  .cp-songs-head { margin-bottom: 5px; }
-  .cp-songs-label { font-size: 8px; }
-  .cp-songs { gap: 4px; max-height: none; overflow: visible; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chords-panel.extended { padding: 8px 12px; }
   .chords-panel.extended .cp-head h2 { font-size: 20px; margin-top: 2px; }
-  .cp-song { padding: 4px 6px; font-size: 9.5px; border-radius: 8px; }
-  .cp-song small { font-size: 8px; }
   .cp-hint { display: none; }
   .cp-close { width: 26px; height: 26px; font-size: 16px; }
 }

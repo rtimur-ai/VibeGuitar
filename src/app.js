@@ -33,10 +33,6 @@ function locChord(chord) {
   const l = LOCALES[lang].chords[chord.id];
   return l ? { ...chord, ...l } : chord;
 }
-function locSong(song) {
-  const l = LOCALES[lang].songs[song.id];
-  return l ? { ...song, ...l } : song;
-}
 function locCategory(id) {
   return LOCALES[lang].categories[id] || LOCALES.ru.categories[id] || { label: id, tip: '' };
 }
@@ -432,6 +428,7 @@ strSlots.forEach((slot, i) => {
 const tunerState = Object.fromEntries(P.tunerButtons.map((t) => [t.strIdx, t]));
 const tunerCentsEl = document.getElementById('tuner-cents');
 let tunerDrag = null;
+let lastTunerTap = { strIdx: -1, t: 0 };
 
 function setTunerCents(strIdx, cents) {
   state.tuningCents[strIdx] = cents;
@@ -448,6 +445,15 @@ function updateTunerCentsReadout() {
     else parts.push(`${STRING_AUDIO[i].label}: ${state.tuningCents[i] > 0 ? '+' : ''}${Math.round(state.tuningCents[i])}¢`);
   }
   tunerCentsEl.textContent = parts.join('   ');
+}
+
+function retuneString(strIdx) {
+  if (state.broken[strIdx] || state.destroyed) return;
+  setTunerCents(strIdx, 0);
+  state.tunerAngle[strIdx] = Math.round(state.tunerAngle[strIdx] / (Math.PI * 2)) * Math.PI * 2;
+  updateTunerCentsReadout();
+  pluckString(strIdx, { velocity: 0.72 });
+  toast(t('toast.tuned', { label: STRING_AUDIO[strIdx].label }));
 }
 
 // ---------------------------------------------------------------------------
@@ -828,7 +834,15 @@ function endTunerDrag(e) {
   const wasTap = !d.moved && Math.hypot(totalDx, totalDy) < 6;
   downInfo = null;
   if (wasTap) {
-    selectPart('tuners');
+    const now = performance.now();
+    const doubleTap = lastTunerTap.strIdx === d.strIdx && now - lastTunerTap.t < 380;
+    if (doubleTap) {
+      lastTunerTap = { strIdx: -1, t: 0 };
+      retuneString(d.strIdx);
+    } else {
+      lastTunerTap = { strIdx: d.strIdx, t: now };
+      if (!state.chordsOpen && !state.fretsOpen) selectPart('tuners');
+    }
   } else if (!state.broken[d.strIdx]) {
     // settle the pitch: play the string briefly so the new tuning is audible
     pluckString(d.strIdx, { velocity: 0.55 });
@@ -1029,7 +1043,6 @@ const cpDiagram = $('#cp-diagram');
 const cpDesc = $('#cp-desc');
 const cpFacts = $('#cp-facts');
 const cpStrBtn = $('#cp-strum');
-const cpSongsEl = $('#cp-songs');
 const cpExtToggle = $('#cp-ext-toggle');
 const cpExt = $('#cp-ext');
 const cpTonEl = $('#cp-tonics');
@@ -1037,7 +1050,6 @@ const cpCatEl = $('#cp-categories');
 const cpFnEl = $('#cp-functions');
 const cpExtChips = $('#cp-ext-chips');
 const cpExamples = $('#cp-examples');
-const cpSongsCount = $('#cp-songs-count');
 const cpCustomToggle = $('#cp-custom-toggle');
 const cpCustom = $('#cp-custom');
 const cpCustomResult = $('#cp-custom-result');
@@ -1117,6 +1129,17 @@ ALL_FUNCTIONS.forEach((f) => {
   cpFnEl.appendChild(b);
 });
 const fnEls = [...cpFnEl.querySelectorAll('.cp-function')];
+
+function chordTheory(chord) {
+  const parsed = parseChordId(chord.id);
+  const quality = chord.quality || (parsed ? parsed.qualityId : null);
+  const meta = parsed ? chordMeta(parsed.rootId, parsed.qualityId) : null;
+  return {
+    quality,
+    formula: chord.formula || (meta ? meta.formula : null),
+    tones: (chord.tones && chord.tones.length ? chord.tones : null) || (meta ? meta.tones : []),
+  };
+}
 
 function activeQualityOf(chord) {
   if (!chord) return null;
@@ -1211,30 +1234,6 @@ cpExtToggle?.addEventListener('click', () => {
   audio.ensure?.();
   setExtendedMode(!state.chordsExtended);
 });
-
-SONGS.forEach((song) => {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'cp-song';
-  b.dataset.song = song.id;
-  b.setAttribute('role', 'listitem');
-  b.addEventListener('click', () => {
-    audio.ensure?.();
-    toggleSong(song);
-  });
-  cpSongsEl.appendChild(b);
-});
-const songEls = [...cpSongsEl.querySelectorAll('.cp-song')];
-if (cpSongsCount) cpSongsCount.textContent = String(SONGS.length);
-
-function renderSongButton(song) {
-  const b = cpSongsEl.querySelector(`.cp-song[data-song="${song.id}"]`);
-  if (!b) return;
-  const ls = locSong(song);
-  b.innerHTML = `<span class="cp-song-play" aria-hidden="true">▶</span><span class="cp-song-title">${ls.title}</span><small>${ls.subtitle}</small>`;
-  b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
-}
-SONGS.forEach((song) => renderSongButton(song));
 
 let strumTimers = [];
 function vibrateString(i, strength = 0.8) {
@@ -1344,26 +1343,27 @@ function syncChordUI() {
   } else if (chord) {
     const lc = locChord(chord);
     const generated = !!chord.generated;
+    const theory = chordTheory(chord);
     cpName.textContent = chord.name;
-    cpFull.textContent = generated ? locQuality(chord.quality).title : lc.title;
-    cpDiagram.innerHTML = chordSVG(chord).replace('aria-label="Аппликатура', `aria-label="${t('chords.diagramAria', { name: chord.name })}`);
-    const tonicName = locTonic(chord.root);
-    const tonicLabel = tonicName === chord.root ? tonicName : `${tonicName} (${chord.root})`;
-    cpDesc.textContent = generated
-      ? `${t('chords.tonic')}: ${tonicLabel} · ${t('chords.formula')} ${chord.formula}. ${locQuality(chord.quality).desc}`
-      : lc.desc;
+    cpFull.textContent = generated ? locQuality(theory.quality).title : lc.title;
+    cpDiagram.innerHTML = chordSVG(chord).replace('aria-label="Аппликатура', `aria-label="${t('chords.diagramAria', { name: chord.name })}"`);
+    const desc = theory.quality ? locQuality(theory.quality).desc : '';
+    const tones = theory.tones.join(' ');
+    cpDesc.textContent = [
+      theory.formula ? `${t('chords.formula')} ${theory.formula}.` : '',
+      tones ? `${t('chords.tones')}: ${tones}.` : '',
+      desc,
+    ].filter(Boolean).join(' ');
     cpFull.title = generated ? t('chords.voicingAuto') : '';
     const activeV = chord.voicings && chord.voicings.length ? chord.voicings[chord.voicingIndex || 0] : null;
     const kindLabel = activeV ? (activeV.open ? t('chords.voicingOpen') : t('chords.voicingClosed')) : t('chords.movable');
     const voicingFact = chord.voicings && chord.voicings.length
       ? `<div class="fact fact-voicing"><span>${t('chords.voicing')} · ${kindLabel}</span><div class="cp-voicings" id="cp-voicings" role="tablist" aria-label="${t('chords.voicingAria')}">${voicingButtonsHTML(chord)}</div>${chord.openAvailable === false ? `<small class="cp-no-open">${t('chords.noOpen')}</small>` : ''}</div>`
       : '';
-    if (generated) {
-      const facts = [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel]];
-      cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('') + voicingFact;
-    } else {
-      cpFacts.innerHTML = (lc.facts || []).map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('') + voicingFact;
-    }
+    const facts = [];
+    if (theory.formula) facts.push([t('chords.formula'), theory.formula]);
+    if (tones) facts.push([t('chords.tones'), tones]);
+    cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('') + voicingFact;
     if (cpExamples) {
       const ex = locExamples(chord);
       cpExamples.innerHTML = ex.length
@@ -1563,7 +1563,6 @@ function stopSong() {
   if (!songRun) return;
   clearTimeout(songRun.timer);
   songRun = null;
-  songEls.forEach((b) => b.classList.remove('playing'));
 }
 function toggleSong(song) {
   if (songRun && songRun.song.id === song.id) { stopSong(); return; }
@@ -1573,8 +1572,6 @@ function toggleSong(song) {
   if (!state.chordsOpen) openChordPanel(true);
   if (state.cutaway) toggleCutaway(false);
   songRun = { song, idx: 0, timer: 0 };
-  const el = songEls.find((b) => b.dataset.song === song.id);
-  if (el) el.classList.add('playing');
   const step = () => {
     if (!songRun || songRun.song.id !== song.id) return;
     const [cid, dur] = song.steps[songRun.idx % song.steps.length];
@@ -1734,9 +1731,15 @@ function renderCustomEditorUI(chord) {
   }
   const isEmpty = chord.frets.every((f) => f < 0);
   if (cpDesc) {
+    const notes = (chord.tones && chord.tones.length ? chord.tones : chord.soundNotes).join(' ');
+    const desc = chord.quality ? locQuality(chord.quality).desc : '';
     cpDesc.textContent = isEmpty
-      ? t('chords.customClearTitle')
-      : `${chord.soundNotes.length ? chord.soundNotes.join(' · ') + '. ' : ''}${t('chords.customHintShort')}`;
+      ? t('chords.customUnknown')
+      : [
+          chord.formula ? `${t('chords.formula')} ${chord.formula}.` : '',
+          notes ? `${t('chords.tones')}: ${notes}.` : '',
+          chord.matchedId ? desc : t('chords.customUnknown'),
+        ].filter(Boolean).join(' ');
   }
   if (cpExamples) { cpExamples.innerHTML = ''; cpExamples.hidden = true; }
   if (cpFacts) {
@@ -2079,7 +2082,6 @@ function setLang(code) {
       b.title = d.tip;
     });
   }
-  SONGS.forEach((song) => renderSongButton(song));
   if (state.chord) syncChordUI();
   if (state.fretsOpen && state.lastFret) showFretMark(state.lastFret.stringIdx, state.lastFret.fret);
   else if (fpReadout) fpReadout.textContent = t('frets.empty');

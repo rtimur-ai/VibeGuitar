@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 106 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 115 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -28,12 +28,12 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
 | `src/locales/ru.js`, `src/locales/en.js` | Локализация UI, деталей, аккордов и песен (RU по умолчанию). |
 | `src/content.js` | Тексты `PARTS`, координаты `HOTSPOTS`, камеры `VIEWS` / `PART_VIEW`. |
 | `src/audio.js` | WebAudio: щипок струны (Karplus-Strong-подобный/осцилляторы), аккорды, перкуссия. |
-| `src/chords.js` | 9 базовых аккордов (`CHORDS`/`BASIC_CHORDS`), песни (`SONGS`, 8 шт.), `getChord` (базовые + сгенерированные по id через `chordgen.js`), адаптивный генератор SVG-схемы `chordSVG` (окно из 4 ладов сдвигается для высоких позиций). |
+| `src/chords.js` | 9 базовых аккордов (`CHORDS`/`BASIC_CHORDS`, с `quality`/`formula`/`tones` из `chordMeta`), песни (`SONGS`, 8 шт. — только API `toggleSong`/`stopSong`, UI-раздела нет), `getChord` (базовые + сгенерированные по id через `chordgen.js`), адаптивный генератор SVG-схемы `chordSVG` (окно из 4 ладов сдвигается для высоких позиций). |
 | `src/chordgen.js` | Музыкальная теория для системы аккордов с 3 фильтрами: `ROOTS` (12 тоник), `CHORD_CATEGORIES` (4 категории: major, minor, diminished, augmented), `CHORD_FUNCTIONS` (4 функции: seventh, ninth, altered, other), `CHORD_QUALITIES` (30 качеств, включая альтерированные доминанты 7♭5/7♭9/7♯9/7♯11), `qualitiesFor(root, category, function)` (каждая ступень входит ровно в одну категорию и функцию), `bucketCounts(category)`, `chordBucket(quality)`, построение нот по ступеням, автоподбор аппликатур `generatedChord(root, quality)` (открытая форма + закрытые), тексты `QUALITY_TEXT`/`CATEGORY_TEXT`/`FUNCTION_TEXT` и примеры `QUALITY_EXAMPLES`/`BASIC_EXAMPLES`. |
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (106 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (115 проверок). |
 
 ## Версионирование инструмента
 
@@ -68,6 +68,17 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
 - Любой код, который читает/пишет мировые координаты (пикинг, разрушение),
   обязан вызывать `guitar.updateMatrixWorld(true)` и пересчитывать
   `_invGuitar.copy(guitar.matrixWorld).invert()` после изменения позы.
+- **Колки в игровых режимах.** В `state.chordsOpen || state.fretsOpen` колок
+  по-прежнему можно тянуть (`tunerDrag` крутит и настраивает струну, на время
+  перетаскивания `controls.enabled = false` и затем восстанавливается), но
+  короткий тап по колку не вызывает `selectPart('tuners')` и не двигает камеру
+  (страховка в `endTunerDrag`); вне этих режимов тап по колку выбирает деталь
+  `tuners`.
+- **Двойной тап по колку** (`endTunerDrag`, окно 380 мс на тот же `strIdx`)
+  возвращает струну в строй: `retuneString()` сбрасывает `tuningCents` в 0,
+  выравнивает `tunerAngle` по целому числу оборотов и щипает струну; тост
+  `toast.tuned`. Для сломанной струны двойной тап игнорируется (нужен
+  restring); первое нажатие в обычном режиме по-прежнему выбирает `tuners`.
 
 ## Режим аккордов и игра по ладам: поворот в горизонталь «как у игрока»
 
@@ -222,19 +233,22 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
   (`chordBucket`), а выбранная функция сохраняется, если аккорд в неё входит.
   В `window.__guitar` есть `setBuilder(root, category, fn)`, `getChord`, `ROOTS`,
   `CHORD_CATEGORIES`, `CHORD_FUNCTIONS`, `CHORD_QUALITIES`, `APP_VERSION`.
-- Описание выбранного сгенерированного аккорда: `syncChordUI()` собирает
-  «Тоника: Ре (D) · Формула 1–♭3–5–♭7. <QUALITY_TEXT.desc>», факты `Формула/Ноты/Тоника`
-  и блок примеров `#cp-examples` («Где услышать» — `LOCALES[lang].examples[quality]`
-  или `[chord.id]` для базовых). Тексты качеств — `QUALITY_TEXT` в `chordgen.js`
-  (RU) и `qualities` в `en.js`; категории — `CATEGORY_TEXT` (RU) / `categories`
-  в `en.js`; функции — `FUNCTION_TEXT` (RU) / `functions` в `en.js`; русские
-  названия тоник — `TONIC_NAMES.ru` → `ru.tonics`.
+- Описание выбранного аккорда (единообразно для базовых и сгенерированных):
+  `syncChordUI()` собирает `#cp-desc` как «Формула 1–♭3–5–♭7. Ноты: D F A C.
+  <QUALITY_TEXT.desc>» (через `chordTheory(chord)`: `quality`/`formula`/`tones` из
+  `chordMeta` для обоих типов; тоники в описании нет). Факты `#cp-facts` — только
+  `Формула`, `Ноты` и `.fact-voicing` с позициями форм; у базовых больше нет
+  `Бас`/`Пальцы`/старых `facts`. Блок примеров `#cp-examples` («Где услышать» —
+  `LOCALES[lang].examples[quality]` или `[chord.id]` для базовых). Тексты качеств —
+  `QUALITY_TEXT` в `chordgen.js` (RU) и `qualities` в `en.js`; категории —
+  `CATEGORY_TEXT` (RU) / `categories` в `en.js`; функции — `FUNCTION_TEXT` (RU) /
+  `functions` в `en.js`; русские названия тоник — `TONIC_NAMES.ru` → `ru.tonics`.
 - `SONGS` — 8 песен: kuznechik, spanish + bard (Am Dm E7 A7), blues (A7 D7 E7),
   jazz (Dm7 G7 Cmaj7), sevenths (Cmaj7 Am7 Dm7 G7), add (Cadd9 Gadd9 Dsus4 Asus4),
   ninths (C9 Dm9 Em9 A9). Все `steps` используют id, которые резолвит `getChord`.
-  Список песен вынесен в отдельный блок `.cp-songs-block` под `.cp-foot`:
-  вертикальная сетка `#cp-songs` (4 колонки на десктопе, 2 на мобильном/ландшафте),
-  `max-height` + `overflow-y: auto` на десктопе, счётчик `#cp-songs-count`.
+  **UI-раздела «Песни и примеры» в панели аккордов нет** (`.cp-songs-block`/`#cp-songs`/
+  `.cp-song` удалены из разметки, CSS и `app.js`); данные `SONGS`, `toggleSong`/
+  `stopSong` и `locales.*.songs` оставлены для `window.__guitar`.
 - **Грабля с `hidden`:** у `.cp-ext` в CSS задан `display: flex`, который
   перекрывает браузерный `[hidden] { display: none }` — обязательно держите
   правило `.cp-ext[hidden] { display: none; }` (иначе кнопка «Расширенные»
@@ -248,7 +262,7 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
 - i18n-ключи (`ui`): `chords.builderAria`, `chords.tonic`, `chords.category`,
   `chords.function`, `chords.categoryAria`, `chords.functionAria`,
   `chords.allFunctions`, `chords.allFunctionsTip`, `chords.emptyBucket`,
-  `chords.chordAria`, `chords.songsAria`, `chords.songsExamples`,
+  `chords.chordAria`,
   `chords.examples`, `chords.formula`, `chords.tones`, `chords.voicing`,
   `chords.movable`, `chords.voicingOpen`, `chords.voicingClosed`,
   `chords.voicingOpenShort`, `chords.noOpen`, `chords.voicingAria`,
@@ -261,7 +275,7 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
 - Кнопка `#cp-custom-toggle` («Свой аккорд» / «Custom chord», `aria-pressed`) в `.cp-toolbar`
   рядом с `#cp-ext-toggle`. Открывает `#cp-custom` (`.cp-ext.cp-custom`) и класс
   `chords-panel.custom` / `body.chords-custom`; блок песен и `.cp-ext` при этом скрыты.
-  Повторное нажатие, закрытие панели, выбор обычного аккорда (`setChord`), песня и
+  Повторное нажатие, закрытие панели, выбор обычного аккорда (`setChord`), `toggleSong` и
   `setExtendedMode(true)` выключают редактор и возвращают обычный аккорд
   (`state.customReturnId`). В `#cp-custom` — строка статуса `#cp-custom-result`
   (распознанное имя или `chords.customUnknown`), переключатель видимых ладов схемы
@@ -292,7 +306,12 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
   `pickCustomChord`, `recognizeChord`.
 - Ключи i18n (`ui`): `chords.custom`, `customTitle`, `customEditor`, `customClear`,
   `customClearTitle`, `customMatch`, `customMatchTitle`, `customUnknown`, `customHint`,
-  `customHintShort`, `customWindow*`, `customDiagramAria`, `customFretsTitle`.
+  `customWindow*`, `customDiagramAria`, `customFretsTitle`. Текст-подсказка
+  `chords.customHint` показывается только в общей нижней подсказке панели
+  (`.cp-hint-custom` при `.chords-panel.custom`), в `#cp-custom` её больше нет;
+  `#cp-desc` в редакторе показывает формулу/ноты/качество (или «Не определено»),
+  без инструкции. Общие подсказки в доке (`.hint-row`) — только `1–6` (струна)
+  и `T` (режим ладов); ключи `dock.fretsHint` в обоих словарях.
 
 ## Грабли и выученные уроки
 
@@ -321,7 +340,7 @@ npm run check        # headless Chromium: 106 проверок (нужен /usr/
   `ru.js` импортирует `PARTS/CHORDS/SONGS` и переиспользует русские тексты,
   `en.js` — самостоятельный словарь; ключи в обоих файлах должны совпадать
   (при добавлении строки обновите оба). `setLang()` обновляет статичные узлы,
-  хотспоты, панель, чипы/песни аккордов, текущую ноту режима ладов и `document.title`.
+  хотспоты, панель, чипы аккордов, текущую ноту режима ладов и `document.title`.
   Новые строки не хардкодьте в `app.js` — только через `t()`. Выбор языка не
   сохраняется между сессиями (по умолчанию всегда RU).
 - **Разрушение** использует `guitar.localToWorld()` и `getWorldQuaternion()`

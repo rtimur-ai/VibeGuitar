@@ -93,6 +93,11 @@ const result = await page.evaluate(async (pkgVersion) => {
   await wait(200);
   const camBefore = g.camera.position.clone();
 
+  const hintSpans = [...document.querySelectorAll('#dock .hint-row > span')];
+  ok('dock: global hints keep only 1-6 string and T fret mode', hintSpans.length === 2 && hintSpans[0].textContent.includes('1–6') && hintSpans[0].textContent.includes('сыграть струну') && hintSpans[1].textContent.includes('T') && hintSpans[1].textContent.includes('режим ладов') && !document.querySelector('#dock .hint-row').textContent.match(/оборвать|колок|Перетащить|Колесо/i), {
+    hints: hintSpans.map((s) => s.textContent.trim()),
+  });
+
   // --- Chords mode: horizontal player pose --------------------------------
   g.openChordPanel(true);
   await wait(300);
@@ -184,9 +189,9 @@ const result = await page.evaluate(async (pkgVersion) => {
   ok('chords: strum schedules the sounding strings', strum && strum.count === 5, { count: strum && strum.count });
   g.toggleSong(g.SONGS[0]);
   await wait(300);
-  const playing = !!document.querySelector('.cp-song.playing');
+  const songChord = g.state.chord && g.state.chord.id;
   g.stopSong();
-  ok('chords: songs start and stop', playing);
+  ok('chords: songs API still plays and stops', songChord === 'Am', { songChord });
 
   // --- Extended mode: 3-filter chord system (tonic → category → function) ----
   const extToggle = document.getElementById('cp-ext-toggle');
@@ -246,8 +251,11 @@ const result = await page.evaluate(async (pkgVersion) => {
   await wait(120);
   document.querySelector('#cp-ext-chips .cp-chip[data-chord="Dm7"]').click();
   await wait(900);
-  ok('system: selecting Dm7 updates state, theory title and diagram', g.state.chord && g.state.chord.id === 'Dm7' && g.state.chord.generated && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.includes('1–♭3–5–♭7') && document.getElementById('cp-facts').textContent.includes('D F A C'), {
+  ok('system: selecting Dm7 updates state, theory title and diagram', g.state.chord && g.state.chord.id === 'Dm7' && g.state.chord.generated && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.includes('Формула 1–♭3–5–♭7.') && document.getElementById('cp-desc').textContent.includes('Ноты: D F A C.') && document.getElementById('cp-facts').textContent.includes('D F A C'), {
     title: document.getElementById('cp-full').textContent,
+  });
+  ok('system: chord description has no tonic, facts only formula/notes/voicing', !document.getElementById('cp-desc').textContent.includes('Тоника') && !document.getElementById('cp-facts').textContent.includes('Тоника') && !document.getElementById('cp-facts').textContent.includes('Бас') && !document.getElementById('cp-facts').textContent.includes('Пальцы'), {
+    desc: document.getElementById('cp-desc').textContent.slice(0, 60), facts: document.getElementById('cp-facts').textContent.slice(0, 80),
   });
   ok('builder: generated Dm7 has an open voicing first and closed movable shapes after', g.state.chord.frets.includes(0) && g.state.chord.voicings.filter((v) => v.open).length === 1 && g.state.chord.voicings.filter((v) => !v.open).length >= 2, { frets: g.state.chord.frets });
   ok('builder: generated chord shows music examples ("Where to hear it")', !document.getElementById('cp-examples').hidden && document.getElementById('cp-examples').textContent.includes('So What') && document.getElementById('cp-examples').textContent.includes('Где услышать'));
@@ -271,6 +279,11 @@ const result = await page.evaluate(async (pkgVersion) => {
   await wait(200);
   ok('voicing: basic chord C also offers open + closed positions', g.state.chord.frets.join(',') === '-1,3,2,0,1,0' && document.querySelectorAll('#cp-voicings .cp-voicing-btn').length >= 3 && document.querySelector('#cp-voicings .cp-voicing-btn').classList.contains('open'), {
     n: document.querySelectorAll('#cp-voicings .cp-voicing-btn').length,
+  });
+  const cDesc = document.getElementById('cp-desc').textContent;
+  const cFacts = document.getElementById('cp-facts').textContent;
+  ok('description: basic C uses the same formula/notes/quality format as generated chords', cDesc.startsWith('Формула 1–3–5. Ноты: C E G.') && cFacts.includes('Формула') && cFacts.includes('C E G') && !cDesc.includes('Тоника') && !cFacts.includes('Бас') && !cFacts.includes('Пальцы') && !/Указательный|средний/.test(cDesc), {
+    desc: cDesc.slice(0, 80), facts: cFacts.slice(0, 80),
   });
   g.setChord('Bbm', { quiet: true });
   await wait(300);
@@ -365,24 +378,19 @@ const result = await page.evaluate(async (pkgVersion) => {
     bbox: [eMinX, eMinY, eMaxX, eMaxY], free: freeNow,
   });
 
-  // songs list: vertical grid of all songs, compact and scrollable
-  const songGrid = document.getElementById('cp-songs');
-  const gs = getComputedStyle(songGrid);
-  ok('songs: list is a vertical multi-column grid of all songs', document.querySelectorAll('#cp-songs .cp-song').length === g.SONGS.length && g.SONGS.length === 8 && gs.display === 'grid' && gs.gridTemplateColumns.split(' ').length === 4 && songGrid.scrollWidth <= songGrid.clientWidth + 1 && document.getElementById('cp-songs-count').textContent === '8', {
-    cols: gs.gridTemplateColumns, sw: songGrid.scrollWidth, cw: songGrid.clientWidth,
-  });
-  ok('songs: new example songs show progressions in Russian', document.querySelector('.cp-song[data-song="jazz"] small').textContent === 'Dm7 · G7 · Cmaj7' && document.querySelector('.cp-song[data-song="bard"] small').textContent === 'Am · Dm · E7 · A7' && document.querySelector('.cp-song[data-song="ninths"] small').textContent === 'C9 · Dm9 · Em9 · A9');
+  // songs section was removed from the chords panel UI (API stays)
+  ok('songs: "Songs and examples" section is removed from the panel',
+    !document.getElementById('cp-songs') && !document.getElementById('cp-songs-count') && !document.querySelector('.cp-songs-block') && !document.querySelector('.cp-song') && !document.getElementById('chords-panel').textContent.includes('Песни и примеры'));
   g.toggleSong(g.SONGS.find((s2) => s2.id === 'jazz'));
   await wait(350);
-  const jazzPlaying = document.querySelector('.cp-song[data-song="jazz"]').classList.contains('playing');
   const jazzChord = g.state.chord && g.state.chord.id;
   g.stopSong();
-  ok('songs: jazz song plays its generated progressions and stops', jazzPlaying && jazzChord === 'Dm7' && !document.querySelector('.cp-song.playing'), { jazzChord });
+  ok('songs: jazz progression still plays through the API and stops', jazzChord === 'Dm7', { jazzChord });
   g.toggleSong(g.SONGS.find((s2) => s2.id === 'blues'));
   await wait(300);
   const bluesChord = g.state.chord && g.state.chord.id;
   g.toggleSong(g.SONGS.find((s2) => s2.id === 'blues'));
-  ok('songs: second click on the same song stops it', bluesChord === 'A7' && !document.querySelector('.cp-song.playing'), { bluesChord });
+  ok('songs: second toggle on the same song stops it', bluesChord === 'A7', { bluesChord });
 
   // RU/EN labels for the builder and theory text
   g.setBuilder('D', 'seventh');
@@ -390,12 +398,12 @@ const result = await page.evaluate(async (pkgVersion) => {
   await wait(200);
   g.setLang('en');
   await wait(200);
-  ok('extended i18n: English directions, quality title, examples and songs', document.querySelector('#cp-categories .cp-category[data-category="minor"]').textContent === 'Minor' && document.querySelector('#cp-functions .cp-function[data-function="altered"]').textContent.startsWith('Altered') && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Tonic: D') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('Position frets') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Choose a chord position' && document.querySelector('#cp-voicings .cp-voicing-btn').textContent === 'open', {
-    full: document.getElementById('cp-full').textContent, desc: document.getElementById('cp-desc').textContent.slice(0, 40),
+  ok('extended i18n: English directions, quality title and examples', document.querySelector('#cp-categories .cp-category[data-category="minor"]').textContent === 'Minor' && document.querySelector('#cp-functions .cp-function[data-function="altered"]').textContent.startsWith('Altered') && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Formula 1–♭3–5–♭7. Notes: D F A C.') && !document.getElementById('cp-desc').textContent.includes('Tonic') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-voicing-btn').title.includes('Position frets') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Choose a chord position' && document.querySelector('#cp-voicings .cp-voicing-btn').textContent === 'open', {
+    full: document.getElementById('cp-full').textContent, desc: document.getElementById('cp-desc').textContent.slice(0, 60),
   });
   g.setLang('ru');
   await wait(200);
-  ok('extended i18n: Russian labels restored', document.querySelector('#cp-categories .cp-category[data-category="minor"]').textContent === 'Минорные' && document.querySelector('#cp-functions .cp-function[data-function="altered"]').textContent.startsWith('С альтерациями') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('лады') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Выбрать позицию аккорда' && document.querySelector('#cp-voicings .cp-voicing-btn').textContent === 'открытая');
+  ok('extended i18n: Russian labels restored', document.querySelector('#cp-categories .cp-category[data-category="minor"]').textContent === 'Минорные' && document.querySelector('#cp-functions .cp-function[data-function="altered"]').textContent.startsWith('С альтерациями') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.startsWith('Формула 1–♭3–5–♭7. Ноты: D F A C.') && document.querySelector('.cp-voicing-btn').title.includes('лады') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Выбрать позицию аккорда' && document.querySelector('#cp-voicings .cp-voicing-btn').textContent === 'открытая');
   extToggle.click();
   await wait(150);
   ok('extended: toggle hides builder again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
@@ -410,10 +418,14 @@ const result = await page.evaluate(async (pkgVersion) => {
     frets: g.getCustomChord() && g.getCustomChord().frets, seedBefore, hidden: customBox.hidden,
   });
   ok('custom: auto-rotate stays locked while editing', !g.state.autoRotate && !g.controls.autoRotate && document.querySelector('[data-action="rotate"]').disabled);
+  ok('custom: editor has no duplicated inline hint; shared bottom hint shows custom instructions', !document.querySelector('#cp-custom .cp-custom-hint') && !!document.querySelector('#chords-panel .cp-hint-custom') && getComputedStyle(document.querySelector('#chords-panel .cp-hint')).display !== 'none' && getComputedStyle(document.querySelector('#chords-panel .cp-hint-custom')).display !== 'none' && getComputedStyle(document.querySelector('#chords-panel .cp-hint-normal')).display === 'none' && document.querySelector('#chords-panel .cp-hint-custom').textContent.includes('порожк'));
   g.setCustomFrets([-1, 0, 2, 2, 1, 0]);
   await wait(150);
   ok('custom: recognizes a known chord (Am) from the entered frets', g.getCustomMatch() && g.getCustomMatch().id === 'Am' && g.getCustomChord().matchedId === 'Am' && document.getElementById('cp-custom-result').textContent === 'Am' && !document.getElementById('cp-custom-match').hidden, {
     match: g.getCustomMatch() && g.getCustomMatch().id, result: document.getElementById('cp-custom-result').textContent,
+  });
+  ok('custom: description shows formula, notes and quality text without repeating the click hint', document.getElementById('cp-desc').textContent.startsWith('Формула 1–♭3–5. Ноты: A C E.') && !document.getElementById('cp-desc').textContent.includes('Клик по ладу'), {
+    desc: document.getElementById('cp-desc').textContent.slice(0, 70),
   });
   ok('custom: SVG diagram is interactive and 3D markers show the custom fingering', document.querySelectorAll('#cp-diagram .hit').length === 30 && document.querySelectorAll('#cp-diagram .hit-cell').length === 24 && document.querySelectorAll('#cp-diagram .hit-head').length === 6 && g.chordViz.group.children.length === 7, {
     hits: document.querySelectorAll('#cp-diagram .hit').length, markers: g.chordViz.group.children.length,
@@ -532,6 +544,53 @@ const result = await page.evaluate(async (pkgVersion) => {
     const q = new V(lx, ly, lz); g.guitar.localToWorld(q); q.project(g.camera);
     fire3d((q.x * 0.5 + 0.5) * W, (-q.y * 0.5 + 0.5) * H);
   };
+  const tunerHit = P.tunerButtons[0].hit;
+  const clickTuner = async () => {
+    g.guitar.updateMatrixWorld(true);
+    const q = new V();
+    tunerHit.getWorldPosition(q);
+    q.project(g.camera);
+    fire3d((q.x * 0.5 + 0.5) * W, (-q.y * 0.5 + 0.5) * H);
+    await wait(250);
+  };
+  const tunerSelBefore = g.state.selected;
+  const tunerCamBefore = g.camera.position.clone();
+  await clickTuner();
+  ok('chords: tapping a tuner in chords mode does not select it, move the camera or disable orbit controls', g.state.chordsOpen && g.state.selected === tunerSelBefore && g.camera.position.distanceTo(tunerCamBefore) < 2 && g.controls.enabled === true, {
+    selected: g.state.selected, moved: +g.camera.position.distanceTo(tunerCamBefore).toFixed(1), enabled: g.controls.enabled,
+  });
+  // dragging a tuner still works in chords mode and rotates/tunes the string
+  const tunerStrIdx = P.tunerButtons[0].strIdx;
+  g.setTunerCents(tunerStrIdx, 0);
+  g.state.tunerAngle[tunerStrIdx] = 0;
+  {
+    g.guitar.updateMatrixWorld(true);
+    const q = new V();
+    tunerHit.getWorldPosition(q);
+    q.project(g.camera);
+    const tx = (q.x * 0.5 + 0.5) * W, ty = (-q.y * 0.5 + 0.5) * H;
+    const cv = document.querySelector('#canvas-host canvas');
+    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: tx, clientY: ty, pointerId: 2, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2, button: 0 }));
+    await wait(200);
+    const tuned = g.state.tuningCents[tunerStrIdx], angle = g.state.tunerAngle[tunerStrIdx];
+    g.setTunerCents(tunerStrIdx, 0);
+    g.state.tunerAngle[tunerStrIdx] = 0;
+    ok('chords: dragging a tuner in chords mode rotates it and changes tuning', Math.abs(tuned) > 20 && Math.abs(angle) > 0.05 && g.controls.enabled === true && g.state.selected === tunerSelBefore, {
+      tuned: +tuned.toFixed(1), angle: +angle.toFixed(3), enabled: g.controls.enabled,
+    });
+    // double-tap a tuner to return the string to concert pitch
+    g.setTunerCents(tunerStrIdx, 120);
+    g.state.tunerAngle[tunerStrIdx] = 1.4;
+    await clickTuner();
+    await clickTuner();
+    const tunedAfter = g.state.tuningCents[tunerStrIdx], angleAfter = g.state.tunerAngle[tunerStrIdx];
+    const wrapped = Math.abs(angleAfter - Math.round(angleAfter / (Math.PI * 2)) * Math.PI * 2) < 1e-6;
+    ok('chords: double-tapping a tuner retunes the string and resets its paddle', tunedAfter === 0 && wrapped && g.state.selected === tunerSelBefore && g.controls.enabled === true, {
+      tunedAfter, angleAfter: +angleAfter.toFixed(3), enabled: g.controls.enabled,
+    });
+  }
   const selBefore = g.state.selected;
   const camModeBefore = g.camera.position.clone();
   clickLocal(0, 500, 60);
@@ -620,6 +679,12 @@ const result = await page.evaluate(async (pkgVersion) => {
   fire3d((fret1Q.x * 0.5 + 0.5) * W, (-fret1Q.y * 0.5 + 0.5) * H);
   await wait(120);
   ok('frets: clicking the middle of fret 1 still selects fret 1', g.state.lastFret && g.state.lastFret.stringIdx === 4 && g.state.lastFret.fret === 1 && !!g.fretViz.current.bar && g.fretViz.current.dot.position.y === g.fretViz.cellFor(1).cy, { mark: g.state.lastFret });
+  const fretTunerSel = g.state.selected;
+  const fretTunerCam = g.camera.position.clone();
+  await clickTuner();
+  ok('frets: clicking a tuner in fret mode does not select it, move the camera or disable orbit controls', g.state.fretsOpen && g.state.selected === fretTunerSel && g.camera.position.distanceTo(fretTunerCam) < 2 && g.controls.enabled === true, {
+    selected: g.state.selected, moved: +g.camera.position.distanceTo(fretTunerCam).toFixed(1), enabled: g.controls.enabled,
+  });
   g.closeFretPlay();
   await wait(300);
   const fretClosed = await waitTilt(0);
@@ -628,6 +693,14 @@ const result = await page.evaluate(async (pkgVersion) => {
   ok('frets: closing restores the upright pose and camera', !g.state.fretsOpen && fretClosed && Math.abs(g.guitar.rotation.z - Math.PI) < 0.02 && g.camera.position.distanceTo(camBefore) < 8, {
     rz: +g.guitar.rotation.z.toFixed(3), cam: g.camera.position.toArray().map(Math.round),
   });
+  // outside player modes a tuner tap still selects the tuners part
+  await clickTuner();
+  await wait(200);
+  ok('tuners: tapping a tuner in normal mode still selects the tuners part', !g.state.chordsOpen && !g.state.fretsOpen && g.state.selected === 'tuners' && g.controls.enabled === true, {
+    selected: g.state.selected, enabled: g.controls.enabled,
+  });
+  g.selectPart('overview');
+  await wait(200);
 
   // --- Languages ---------------------------------------------------------------
   ok('i18n: Russian is the default', g.lang === 'ru' && document.documentElement.lang === 'ru' && document.title.includes('анатомия'));
@@ -645,7 +718,9 @@ const result = await page.evaluate(async (pkgVersion) => {
   await waitTilt(1);
   g.setChord('C', { quiet: true });
   await wait(300);
-  ok('i18n: chord names/descriptions are translated', document.getElementById('cp-full').textContent === 'C major' && document.getElementById('cp-desc').textContent.startsWith('Index'));
+  ok('i18n: chord names/descriptions are translated', document.getElementById('cp-full').textContent === 'C major' && document.getElementById('cp-desc').textContent.startsWith('Formula 1–3–5. Notes: C E G.'), {
+    desc: document.getElementById('cp-desc').textContent.slice(0, 60),
+  });
   g.closeChordPanel();
   await wait(300);
   await waitTilt(0);
