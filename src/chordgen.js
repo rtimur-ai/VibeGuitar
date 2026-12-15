@@ -169,19 +169,20 @@ function assignFingers(frets) {
 // Voicing search: movable jazz-style shapes — no open strings, root in the
 // bass, contiguous strings, all chord tones (the fifth may be omitted in
 // ninth chords), fret span ≤ 3 (four frets inclusive, within a normal hand).
+// Returns several shapes at different neck positions so the player can pick
+// the most comfortable one; index 0 is the default (best-scored) shape.
 // ---------------------------------------------------------------------------
-function findVoicing(rootPc, quality) {
+function collectVoicings(rootPc, quality) {
   const pcs = quality.intervals.map((iv) => (rootPc + iv) % 12);
   const pcsWithDegree = quality.intervals.map((iv, k) => ({ pc: (rootPc + iv) % 12, deg: parseInt(quality.degrees[k].replace(/[^\d]/g, ''), 10) }));
   const optionalPc = quality.omitFifth ? pcsWithDegree.find((p) => p.deg === 5)?.pc : null;
   const required = [...new Set(pcs.filter((pc) => pc !== optionalPc))];
   const allPcs = new Set(pcs);
-
-  let best = null;
-  let bestScore = -Infinity;
+  const found = [];
+  const seen = new Set();
 
   for (let b = 0; b <= 3; b++) {
-    for (let fb = 1; fb <= 9; fb++) {
+    for (let fb = 1; fb <= MAX_FRET; fb++) {
       if ((OPEN_PC[b] + fb) % 12 !== rootPc) continue;
       // strings below the bass are muted; choose the last sounding string
       for (let e = b + 3; e <= 5; e++) {
@@ -204,6 +205,9 @@ function findVoicing(rootPc, quality) {
             for (const req of required) if (!set.has(req)) return;
             const span = maxF - minF;
             if (span > MAX_SPAN - 1) return; // difference of 3 frets = 4 frets inclusive
+            const key = frets.join(',');
+            if (seen.has(key)) return;
+            seen.add(key);
             const fa = assignFingers(frets);
             if (!fa) return;
             let score = 0;
@@ -231,10 +235,10 @@ function findVoicing(rootPc, quality) {
             const topPc = (OPEN_PC[e] + frets[e]) % 12;
             const colour = pcsWithDegree.filter((p) => [3, 7, 9].includes(p.deg) || p.deg === 4 || p.deg === 2 || p.deg === 6).map((p) => p.pc);
             if (colour.includes(topPc)) score += 4;
-            if (!best || score > bestScore) {
-              best = { frets: frets.slice(), fingers: fa.fingers, barre: fa.barre, barreSpan: fa.span };
-              bestScore = score;
-            }
+            found.push({
+              frets: frets.slice(), fingers: fa.fingers, barre: fa.barre, barreSpan: fa.span,
+              score, minFret: minF, maxFret: maxF, bassString: b, strings: count,
+            });
             return;
           }
           const s = b + 1 + k;
@@ -250,18 +254,67 @@ function findVoicing(rootPc, quality) {
       }
     }
   }
-  return best;
+
+  found.sort((a, b2) => b2.score - a.score);
+  if (!found.length) return [];
+  // Default = best-scored shape. Alternatives = best shape at each distinct
+  // hand position (lowest fret), so the selector offers real position choices.
+  const picked = [found[0]];
+  const usedPos = new Set([found[0].minFret]);
+  for (const c of found) {
+    if (picked.length >= 5) break;
+    if (usedPos.has(c.minFret)) continue;
+    usedPos.add(c.minFret);
+    picked.push(c);
+  }
+  // If the chord only lives at one position, allow a different grip at the same position.
+  if (picked.length === 1) {
+    for (const c of found) {
+      if (picked.length >= 3) break;
+      if (picked.some((p) => p.frets.join(',') === c.frets.join(','))) continue;
+      picked.push(c);
+    }
+  }
+  return picked.map(({ frets, fingers, barre, barreSpan, minFret, maxFret }) => ({
+    frets, fingers, barre, barreSpan, minFret, maxFret,
+  }));
 }
 
 const voicingCache = new Map();
+
+function getVoicings(rootId, qualityId) {
+  const root = ROOT_BY_ID[rootId];
+  const q = CHORD_QUALITIES[qualityId];
+  if (!root || !q) return [];
+  const id = rootId + q.suffix;
+  if (!voicingCache.has(id)) voicingCache.set(id, collectVoicings(root.pc, q));
+  return voicingCache.get(id);
+}
+
+export function generatedVoicings(rootId, qualityId) {
+  return getVoicings(rootId, qualityId).slice();
+}
+
+function findVoicing(rootPc, quality) {
+  // legacy single-voicing entry point retained for debug helpers
+  for (const root of ROOTS) {
+    if (root.pc === rootPc) {
+      for (const [qid, q] of Object.entries(CHORD_QUALITIES)) {
+        if (q === quality) return getVoicings(root.id, qid)[0] || null;
+      }
+    }
+  }
+  return null;
+}
 
 export function generatedChord(rootId, qualityId) {
   const root = ROOT_BY_ID[rootId];
   const q = CHORD_QUALITIES[qualityId];
   if (!root || !q) return null;
   const id = rootId + q.suffix;
-  if (voicingCache.has(id)) return voicingCache.get(id);
-  const v = findVoicing(root.pc, q);
+  if (chordCache.has(id)) return chordCache.get(id);
+  const voicings = getVoicings(rootId, qualityId);
+  const v = voicings[0] || null;
   const chord = {
     id,
     name: chordDisplayName(rootId, qualityId),
@@ -274,15 +327,17 @@ export function generatedChord(rootId, qualityId) {
     degrees: q.degrees.slice(),
     formula: q.degrees.join('–'),
     tones: chordTones(rootId, qualityId),
+    voicings,
     frets: v ? v.frets : [],
     fingers: v ? v.fingers : [],
     barre: v ? v.barre : 0,
     barreSpan: v ? v.barreSpan : null,
     bassString: v ? v.frets.findIndex((f) => f >= 0) : -1,
   };
-  voicingCache.set(id, chord);
+  chordCache.set(id, chord);
   return chord;
 }
+const chordCache = new Map();
 
 // Light-weight chord meta for chips/tabs (no voicing search until selected).
 export function chordMeta(rootId, qualityId) {
@@ -308,8 +363,7 @@ export function chordsForDirection(rootId, directionId) {
 
 // Expose generator internals for tests/debug.
 export function debugVoicing(rootId, qualityId) {
-  const root = ROOT_BY_ID[rootId];
-  return findVoicing(root.pc, CHORD_QUALITIES[qualityId]);
+  return getVoicings(rootId, qualityId)[0] || null;
 }
 
 export function rootPc(rootId) {

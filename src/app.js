@@ -218,6 +218,7 @@ const state = {
   chordsExtended: false,
   chordRoot: 'C',
   chordDirection: 'seventh',
+  chordVoicing: 0,
   fretsOpen: false,
   playerPose: 'chords',             // 'chords' | 'frets' → which horizontal pose to use
   lastFret: null,                   // { stringIdx, fret, note } in fret-play mode
@@ -1143,6 +1144,49 @@ function clearStrumTimers() {
   strumTimers = [];
 }
 
+// A generated chord carries several movable shapes; pick the selected one.
+function withVoicing(chord, idx) {
+  if (!chord || !chord.generated || !chord.voicings || !chord.voicings.length) return chord;
+  const i = clamp(idx | 0, 0, chord.voicings.length - 1);
+  const v = chord.voicings[i];
+  return {
+    ...chord,
+    frets: v.frets.slice(),
+    fingers: v.fingers.slice(),
+    barre: v.barre || 0,
+    barreSpan: v.barreSpan || null,
+    bassString: v.frets.findIndex((f) => f >= 0),
+    voicingIndex: i,
+  };
+}
+function fretsLabel(frets) {
+  return frets.map((f) => (f < 0 ? 'x' : String(f))).join(' ');
+}
+function voicingButtonsHTML(chord) {
+  const cur = chord.voicingIndex || 0;
+  return chord.voicings.map((v, i) => {
+    const range = v.minFret === v.maxFret ? String(v.minFret) : `${v.minFret}–${v.maxFret}`;
+    const tip = `${t('chords.voicingTitle', { range: t('chords.fretsRange', { a: v.minFret, b: v.maxFret }), frets: fretsLabel(v.frets) })}`;
+    return `<button type="button" class="cp-voicing-btn${i === cur ? ' active' : ''}" data-voicing="${i}" role="tab" aria-selected="${i === cur ? 'true' : 'false'}" title="${tip}" aria-label="${tip}">${range}</button>`;
+  }).join('');
+}
+function selectVoicing(idx, { strum = false, quiet = true } = {}) {
+  const chord = state.chord;
+  if (!chord || !chord.generated || !chord.voicings || !chord.voicings.length) return null;
+  const base = getChord(chord.id);
+  state.chordVoicing = clamp(idx | 0, 0, base.voicings.length - 1);
+  const next = withVoicing(base, state.chordVoicing);
+  state.chord = next;
+  chordViz.setChord(next, state.broken);
+  syncChordUI();
+  if (strum) strumChord(next, { velocity: 0.85, spread: 22 });
+  if (!quiet) {
+    const v = base.voicings[state.chordVoicing];
+    toast(`${next.name} · ${t('chords.fretsRange', { a: v.minFret, b: v.maxFret })}`);
+  }
+  return next;
+}
+
 function syncChordUI() {
   const chord = state.chord;
   allChipEls().forEach((b) => {
@@ -1162,10 +1206,15 @@ function syncChordUI() {
       ? `${t('chords.tonic')}: ${tonicLabel} · ${t('chords.formula')} ${chord.formula}. ${locQuality(chord.quality).desc}`
       : lc.desc;
     cpFull.title = generated ? t('chords.voicingAuto') : '';
-    const facts = generated
-      ? [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel], [t('chords.voicing'), t('chords.movable')]]
-      : (lc.facts || []);
-    cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+    if (generated) {
+      const voicingFact = chord.voicings && chord.voicings.length
+        ? `<div class="fact fact-voicing"><span>${t('chords.voicing')} · ${t('chords.movable')}</span><div class="cp-voicings" id="cp-voicings" role="tablist" aria-label="${t('chords.voicingAria')}">${voicingButtonsHTML(chord)}</div></div>`
+        : `<div class="fact"><span>${t('chords.voicing')}</span><b>${t('chords.movable')}</b></div>`;
+      const facts = [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel]];
+      cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('') + voicingFact;
+    } else {
+      cpFacts.innerHTML = (lc.facts || []).map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+    }
     if (cpExamples) {
       const ex = locExamples(chord);
       cpExamples.innerHTML = ex.length
@@ -1186,14 +1235,20 @@ function syncChordUI() {
 function setChord(id, { strum = false, up = false, quiet = false } = {}) {
   if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
   if (!state.chordsOpen) openChordPanel(true);
-  const chord = id ? getChord(id) : null;
+  const base = id ? getChord(id) : null;
+  const same = base && state.chord && state.chord.id === base.id;
+  if (!same) state.chordVoicing = 0;
+  const chord = base ? withVoicing(base, state.chordVoicing) : null;
   state.chord = chord;
   chordViz.setChord(chord, state.broken);
   syncChordUI();
   if (chord && strum) strumChord(chord, { up });
   if (chord && !quiet) {
     const lc = locChord(chord);
-    toast(`${lc.title} · ${chord.grade || t('chords.fingers', { n: chord.fingers.filter((f) => f > 0).length })}`);
+    const title = chord.generated ? locQuality(chord.quality).title : lc.title;
+    const v = chord.generated ? chord.voicings[chord.voicingIndex || 0] : null;
+    const rangeTxt = v ? ` · ${t('chords.fretsRange', { a: v.minFret, b: v.maxFret })}` : '';
+    toast(`${title}${rangeTxt} · ${chord.grade || t('chords.fingers', { n: chord.fingers.filter((f) => f > 0).length })}`);
   }
   return chord;
 }
@@ -1369,8 +1424,10 @@ function toggleSong(song) {
   const step = () => {
     if (!songRun || songRun.song.id !== song.id) return;
     const [cid, dur] = song.steps[songRun.idx % song.steps.length];
-    const chord = getChord(cid);
-    if (chord) {
+    const baseChord = getChord(cid);
+    if (baseChord) {
+      if (!state.chord || state.chord.id !== baseChord.id) state.chordVoicing = 0;
+      const chord = withVoicing(baseChord, state.chordVoicing);
       state.chord = chord;
       chordViz.setChord(chord, state.broken);
       syncChordUI();
@@ -1393,6 +1450,12 @@ function toggleSong(song) {
 
 if (chordsToggleBtn) chordsToggleBtn.addEventListener('click', () => { audio.ensure?.(); toggleChordPanel(); });
 $('#cp-close')?.addEventListener('click', () => closeChordPanel());
+cpFacts?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.cp-voicing-btn');
+  if (!btn) return;
+  audio.ensure?.();
+  selectVoicing(parseInt(btn.dataset.voicing, 10), { strum: true });
+});
 cpStrBtn?.addEventListener('click', () => {
   if (!state.chord) return;
   audio.ensure?.();
@@ -1709,4 +1772,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, CHORD_DIRECTIONS, computeChordView, computeFretView, setLang, setExtendedMode, getChord, setBuilder: (root, direction) => { if (root) state.chordRoot = root; if (direction) state.chordDirection = direction; renderBuilder(); }, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, CHORD_DIRECTIONS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, setBuilder: (root, direction) => { if (root) state.chordRoot = root; if (direction) state.chordDirection = direction; renderBuilder(); }, get lang() { return lang; } };

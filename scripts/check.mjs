@@ -212,6 +212,44 @@ const result = await page.evaluate(async () => {
   });
   ok('builder: generated chord shows music examples ("Where to hear it")', !document.getElementById('cp-examples').hidden && document.getElementById('cp-examples').textContent.includes('So What') && document.getElementById('cp-examples').textContent.includes('Где услышать'));
 
+  // --- Voicing selector: choose and play a comfortable position -------------
+  const voicingBtns = [...document.querySelectorAll('#cp-voicings .cp-voicing-btn')];
+  ok('voicing: generated chord shows a selector of movable positions', voicingBtns.length === g.state.chord.voicings.length && voicingBtns.length >= 2 && voicingBtns.map((b) => b.textContent).join(',') === '5–7,3–5,10–12', {
+    btns: voicingBtns.map((b) => b.textContent),
+  });
+  ok('voicing: default shape is marked active and matches the diagram', voicingBtns[0].classList.contains('active') && voicingBtns[0].getAttribute('aria-selected') === 'true' && g.state.chord.frets.join(',') === '-1,5,7,5,6,-1');
+  // switch to the 3–5 position by clicking the selector
+  voicingBtns[1].click();
+  await wait(700);
+  const altFrets = g.state.chord.frets.join(',');
+  const altSvg = document.querySelector('#cp-diagram').innerHTML;
+  const altDot = g.chordViz.group.children[4] && g.chordViz.group.children[4].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
+  const altStr = g.chordViz.stringPoint(4, g.chordViz.fretCenterY(3));
+  ok('voicing: clicking a position changes the shape, SVG and 3D markers', altFrets === '-1,5,3,5,3,5' && !altSvg.includes('class="nut"') && />2</.test(altSvg) && g.state.chord.voicingIndex === 1 && document.querySelectorAll('#cp-voicings .cp-voicing-btn')[1].classList.contains('active'), {
+    altFrets, active: document.querySelectorAll('#cp-voicings .cp-voicing-btn')[1].classList.contains('active'),
+  });
+  ok('voicing: 3D marker for the alternative Dm7 sits on the B string, 3rd fret', !!altDot && Math.abs(altDot.position.x - altStr.x) < 2 && Math.abs(altDot.position.y - altStr.y) < 2, {
+    dot: altDot ? [Math.round(altDot.position.x), Math.round(altDot.position.y)] : null,
+  });
+  const altStrum = g.strumChord(g.state.chord, { spread: 1 });
+  ok('voicing: alternative position can be strummed', altStrum && altStrum.count === 5, { count: altStrum && altStrum.count });
+  // API selection + max fret stays within playable range (<= 12)
+  const sel3 = g.setVoicing(2);
+  await wait(200);
+  ok('voicing: API selects the highest position and keeps all frets ≤ 12', sel3 && g.state.chord.voicingIndex === 2 && g.state.chord.frets.every((f) => f <= 12) && g.state.chord.frets.filter((f) => f > 0).length >= 4 && !g.state.chord.frets.includes(0), { frets: g.state.chord.frets });
+  // changing the chord resets to the default shape
+  g.setChord('Dm9', { quiet: true });
+  await wait(250);
+  ok('voicing: selecting another chord resets to its default shape', g.state.chord.id === 'Dm9' && g.state.chord.voicingIndex === 0 && document.querySelectorAll('#cp-voicings .cp-voicing-btn').length === g.state.chord.voicings.length && document.querySelector('#cp-voicings .cp-voicing-btn').classList.contains('active'), {
+    id: g.state.chord.id, idx: g.state.chord.voicingIndex, n: document.querySelectorAll('#cp-voicings .cp-voicing-btn').length,
+  });
+  g.setChord('C', { quiet: true });
+  await wait(200);
+  ok('voicing: basic chord (C) shows no voicing selector', document.querySelectorAll('#cp-voicings .cp-voicing-btn').length === 0 && !document.getElementById('cp-facts').textContent.includes('без открытых струн'));
+  g.setBuilder('D', 'seventh');
+  g.setChord('Dm7', { quiet: true });
+  await wait(250);
+
   // high-position generated chord: diagram window shifts, barre renders
   g.setBuilder('F', 'seventh');
   g.setChord('Fm7', { quiet: true });
@@ -304,12 +342,12 @@ const result = await page.evaluate(async () => {
   await wait(200);
   g.setLang('en');
   await wait(200);
-  ok('extended i18n: English directions, quality title, examples and songs', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Sevenths' && document.querySelector('#cp-types .cp-type[data-type="sus"]').textContent === 'Suspensions' && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Tonic: D') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I', {
+  ok('extended i18n: English directions, quality title, examples and songs', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Sevenths' && document.querySelector('#cp-types .cp-type[data-type="sus"]').textContent === 'Suspensions' && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Tonic: D') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('Position frets') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Choose a chord position', {
     full: document.getElementById('cp-full').textContent, desc: document.getElementById('cp-desc').textContent.slice(0, 40),
   });
   g.setLang('ru');
   await wait(200);
-  ok('extended i18n: Russian labels restored', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Септаккорды' && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I');
+  ok('extended i18n: Russian labels restored', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Септаккорды' && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('лады') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Выбрать позицию аккорда');
   extToggle.click();
   await wait(150);
   ok('extended: toggle hides builder again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
@@ -325,6 +363,7 @@ const result = await page.evaluate(async () => {
   ok('chords: closing restores the saved camera', g.camera.position.distanceTo(camBefore) < 5, {
     cam: g.camera.position.toArray().map(Math.round), before: camBefore.toArray().map(Math.round),
   });
+  await wait(500);
 
   // --- Double click on a string no longer breaks it --------------------------
   const beforeBroken = g.state.broken.slice();

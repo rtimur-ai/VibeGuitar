@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 61 проверка (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 69 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -32,7 +32,7 @@ npm run check        # headless Chromium: 61 проверка (нужен /usr/b
 | `src/chordgen.js` | Музыкальная теория для конструктора: `ROOTS` (12 тоник), `CHORD_DIRECTIONS` (5 направлений) и `CHORD_QUALITIES` (17 качеств: трезвучия, септаккорды, нонаккорды, add/sus), построение нот по ступеням, автоподбор аппликатур `generatedChord(root, quality)` для стандартного строя, тексты `QUALITY_TEXT`/`DIRECTION_TEXT` и примеры `QUALITY_EXAMPLES`/`BASIC_EXAMPLES`. |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (61 проверка). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (69 проверок). |
 
 ## Соглашения по координатам модели
 
@@ -135,6 +135,23 @@ npm run check        # headless Chromium: 61 проверка (нужен /usr/b
   Результат кэшируется по id. Сгенерированные формы проверяются в
   `scripts/check.mjs` (195 не-базовых аккордов: нет открытых струн, растяжка
   ≤ 3, бас = тоника, только ступени аккорда, лад ≤ 12).
+- **Несколько позиций (форм) на аккорд.** `collectVoicings()` собирает все
+  подвижные варианты (бас 1..12 лад, ≤ 5 позиций, сортировка по скорингу) и
+  `generatedChord()` кладёт их в `chord.voicings` — массив `{frets, fingers,
+  barre, barreSpan, minFret, maxFret}`; `voicings[0]` — форма по умолчанию
+  (она же в `frets/fingers/barre`). Альтернативы — лучшая форма на каждой
+  другой позиции (по `minFret`), поэтому у каждого из 204 аккордов есть от 2 до 5 вариантов (у 195 не-базовых минимум 2).
+  `generatedVoicings(rootId, qualityId)` отдаёт список. В UI в `#cp-facts`
+  у сгенерированного аккорда рисуется `.fact-voicing` с кнопками
+  `#cp-voicings .cp-voicing-btn[data-voicing]` (подпись = диапазон ладов
+  `3–5`, title = «Позиция лады 3–5: x 5 3 5 3 5»). Клик вызывает
+  `selectVoicing(i, { strum: true })`: `withVoicing(chord, i)` возвращает
+  копию аккорда с выбранными `frets/fingers/barre` и `voicingIndex`,
+  обновляется SVG-схема, 3D-маркеры и звучание. `state.chordVoicing` хранит
+  выбор; при смене аккорда (`setChord`, `toggleSong`) он сбрасывается на 0,
+  повторный выбор того же аккорда сохраняет позицию. Для десктопа `.cp-facts`
+  скрывается на ≤860px/ландшафте **кроме** `.fact-voicing` — селектор позиций
+  виден и на мобильном. В `window.__guitar` есть `setVoicing(i)`.
 - `getChord(id)` в `chords.js` сначала ищет базовый аккорд, иначе `parseChordId`
   → `generatedChord`. Сгенерированный аккорд имеет `generated: true`, `root`,
   `quality`, `direction`, `formula: '1–♭3–5–♭7'`, `tones: ['D','F','A','C']`,
@@ -176,7 +193,8 @@ npm run check        # headless Chromium: 61 проверка (нужен /usr/b
 - i18n-ключи (`ui`): `chords.builderAria`, `chords.tonic`, `chords.direction`,
   `chords.typeAria`, `chords.chordAria`, `chords.songsAria`, `chords.songsExamples`,
   `chords.examples`, `chords.formula`, `chords.tones`, `chords.voicing`,
-  `chords.movable`, `chords.voicingAuto`, `chords.extTitle`. Примеры названий песен — латиницей (не переводятся),
+  `chords.movable`, `chords.voicingAria`, `chords.voicingTitle`, `chords.fretsRange`,
+  `chords.voicingAuto`, `chords.extTitle`. Примеры названий песен — латиницей (не переводятся),
   подписи исполнителей/описания — в `examples` обоих словарей.
 
 ## Грабли и выученные уроки
