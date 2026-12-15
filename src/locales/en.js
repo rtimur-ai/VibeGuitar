@@ -104,6 +104,7 @@ export default {
     'frets.closeTitle': 'Close (Esc)',
     'loader.subtitle': 'building the instrument',
     'toast.broken': 'String {label} broke',
+    'toast.tuned': 'String {label} tuned',
     'toast.restrung': 'New string {label} fitted',
     'toast.destroyed': 'The guitar is broken — rebuild it first',
     'toast.smash1': 'Cracks are spreading across the soundboard',

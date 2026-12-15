@@ -580,6 +580,16 @@ const result = await page.evaluate(async (pkgVersion) => {
     ok('chords: dragging a tuner in chords mode rotates it and changes tuning', Math.abs(tuned) > 20 && Math.abs(angle) > 0.05 && g.controls.enabled === true && g.state.selected === tunerSelBefore, {
       tuned: +tuned.toFixed(1), angle: +angle.toFixed(3), enabled: g.controls.enabled,
     });
+    // double-tap a tuner to return the string to concert pitch
+    g.setTunerCents(tunerStrIdx, 120);
+    g.state.tunerAngle[tunerStrIdx] = 1.4;
+    await clickTuner();
+    await clickTuner();
+    const tunedAfter = g.state.tuningCents[tunerStrIdx], angleAfter = g.state.tunerAngle[tunerStrIdx];
+    const wrapped = Math.abs(angleAfter - Math.round(angleAfter / (Math.PI * 2)) * Math.PI * 2) < 1e-6;
+    ok('chords: double-tapping a tuner retunes the string and resets its paddle', tunedAfter === 0 && wrapped && g.state.selected === tunerSelBefore && g.controls.enabled === true, {
+      tunedAfter, angleAfter: +angleAfter.toFixed(3), enabled: g.controls.enabled,
+    });
   }
   const selBefore = g.state.selected;
   const camModeBefore = g.camera.position.clone();

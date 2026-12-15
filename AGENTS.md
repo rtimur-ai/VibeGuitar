@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 114 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 115 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -33,7 +33,7 @@ npm run check        # headless Chromium: 114 проверок (нужен /usr/
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (114 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (115 проверок). |
 
 ## Версионирование инструмента
 
@@ -74,6 +74,11 @@ npm run check        # headless Chromium: 114 проверок (нужен /usr/
   короткий тап по колку не вызывает `selectPart('tuners')` и не двигает камеру
   (страховка в `endTunerDrag`); вне этих режимов тап по колку выбирает деталь
   `tuners`.
+- **Двойной тап по колку** (`endTunerDrag`, окно 380 мс на тот же `strIdx`)
+  возвращает струну в строй: `retuneString()` сбрасывает `tuningCents` в 0,
+  выравнивает `tunerAngle` по целому числу оборотов и щипает струну; тост
+  `toast.tuned`. Для сломанной струны двойной тап игнорируется (нужен
+  restring); первое нажатие в обычном режиме по-прежнему выбирает `tuners`.
 
 ## Режим аккордов и игра по ладам: поворот в горизонталь «как у игрока»
 

@@ -113,6 +113,7 @@ export default {
     'frets.tip': 'Клик по грифу · <kbd>T</kbd> или <kbd>Esc</kbd> — закрыть',
     'loader.subtitle': 'собираем инструмент',
     'toast.broken': 'Струна {label} оборвана',
+    'toast.tuned': 'Струна {label} настроена',
     'toast.restrung': 'Новая струна {label} натянута',
     'toast.destroyed': 'Гитара сломана — сначала соберите её заново',
     'toast.smash1': 'По деке пошли трещины',

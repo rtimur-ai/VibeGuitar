@@ -428,6 +428,7 @@ strSlots.forEach((slot, i) => {
 const tunerState = Object.fromEntries(P.tunerButtons.map((t) => [t.strIdx, t]));
 const tunerCentsEl = document.getElementById('tuner-cents');
 let tunerDrag = null;
+let lastTunerTap = { strIdx: -1, t: 0 };
 
 function setTunerCents(strIdx, cents) {
   state.tuningCents[strIdx] = cents;
@@ -444,6 +445,15 @@ function updateTunerCentsReadout() {
     else parts.push(`${STRING_AUDIO[i].label}: ${state.tuningCents[i] > 0 ? '+' : ''}${Math.round(state.tuningCents[i])}¢`);
   }
   tunerCentsEl.textContent = parts.join('   ');
+}
+
+function retuneString(strIdx) {
+  if (state.broken[strIdx] || state.destroyed) return;
+  setTunerCents(strIdx, 0);
+  state.tunerAngle[strIdx] = Math.round(state.tunerAngle[strIdx] / (Math.PI * 2)) * Math.PI * 2;
+  updateTunerCentsReadout();
+  pluckString(strIdx, { velocity: 0.72 });
+  toast(t('toast.tuned', { label: STRING_AUDIO[strIdx].label }));
 }
 
 // ---------------------------------------------------------------------------
@@ -824,7 +834,15 @@ function endTunerDrag(e) {
   const wasTap = !d.moved && Math.hypot(totalDx, totalDy) < 6;
   downInfo = null;
   if (wasTap) {
-    if (!state.chordsOpen && !state.fretsOpen) selectPart('tuners');
+    const now = performance.now();
+    const doubleTap = lastTunerTap.strIdx === d.strIdx && now - lastTunerTap.t < 380;
+    if (doubleTap) {
+      lastTunerTap = { strIdx: -1, t: 0 };
+      retuneString(d.strIdx);
+    } else {
+      lastTunerTap = { strIdx: d.strIdx, t: now };
+      if (!state.chordsOpen && !state.fretsOpen) selectPart('tuners');
+    }
   } else if (!state.broken[d.strIdx]) {
     // settle the pitch: play the string briefly so the new tuning is audible
     pluckString(d.strIdx, { velocity: 0.55 });
