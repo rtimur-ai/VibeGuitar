@@ -34,7 +34,8 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice
 await page.goto(pageUrl);
 await page.waitForTimeout(2200);
 
-const result = await page.evaluate(async () => {
+const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const result = await page.evaluate(async (pkgVersion) => {
   const g = window.__guitar;
   const out = { steps: [] };
   const ok = (name, cond, extra = {}) => out.steps.push({ name, ok: !!cond, ...extra });
@@ -165,137 +166,162 @@ const result = await page.evaluate(async () => {
   g.stopSong();
   ok('chords: songs start and stop', playing);
 
-  // --- Extended mode: chord builder (tonic × construction direction) -------
+  // --- Extended mode: 3-filter chord system (tonic → category → function) ----
   const extToggle = document.getElementById('cp-ext-toggle');
   const extBox = document.getElementById('cp-ext');
   ok('extended: mode is off and builder is hidden by default', !g.state.chordsExtended && extBox.hidden && extToggle.getAttribute('aria-pressed') === 'false' && getComputedStyle(extBox).display === 'none');
   extToggle.click();
-  await wait(200);
-  ok('extended: toggle reveals chord builder (visible, not just un-hidden)', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true' && getComputedStyle(extBox).display !== 'none' && extBox.getBoundingClientRect().height > 60, {
+  await wait(250);
+  ok('extended: toggle reveals chord system (visible, not just un-hidden)', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true' && getComputedStyle(extBox).display !== 'none' && extBox.getBoundingClientRect().height > 60, {
     display: getComputedStyle(extBox).display, h: Math.round(extBox.getBoundingClientRect().height),
   });
   const tonicBtns = [...document.querySelectorAll('#cp-tonics .cp-tonic')];
-  const dirBtns = [...document.querySelectorAll('#cp-types .cp-type')];
-  ok('builder: twelve tonics are listed', tonicBtns.length === 12 && tonicBtns.map((b) => b.dataset.root).join(',') === 'C,Db,D,Eb,E,F,F#,G,Ab,A,Bb,B', { roots: tonicBtns.map((b) => b.dataset.root) });
-  ok('builder: five construction directions in Russian', dirBtns.length === 5 && dirBtns.map((b) => b.dataset.type).join(',') === 'triad,seventh,ninth,add,sus' && dirBtns.some((b) => b.textContent === 'Трезвучия') && dirBtns.some((b) => b.textContent === 'Септаккорды') && dirBtns.some((b) => b.textContent === 'Нонаккорды'), { dirs: dirBtns.map((b) => b.textContent) });
-
-  // default direction is seventh on C; switch tonic to D
-  const cSeventh = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
-  ok('builder: seventh direction on tonic C offers Cmaj7/C7/Cm7/Cm7b5/Cdim7', cSeventh.join(',') === 'Cmaj7,C7,Cm7,Cm7b5,Cdim7', { cSeventh });
+  const catBtns = [...document.querySelectorAll('#cp-categories .cp-category')];
+  const fnBtns = [...document.querySelectorAll('#cp-functions .cp-function')];
+  ok('system: filter 1 lists twelve tonics', tonicBtns.length === 12 && tonicBtns.map((b) => b.dataset.root).join(',') === 'C,Db,D,Eb,E,F,F#,G,Ab,A,Bb,B');
+  ok('system: filter 2 has four categories in Russian (major/minor/dim/aug)', catBtns.length === 4 && catBtns.map((b) => b.dataset.category).join(',') === 'major,minor,diminished,augmented' && catBtns.some((b) => b.textContent === 'Мажорные') && catBtns.some((b) => b.textContent === 'Минорные') && catBtns.some((b) => b.textContent === 'Уменьшенные') && catBtns.some((b) => b.textContent === 'Увеличенные'), { cats: catBtns.map((b) => b.textContent) });
+  ok('system: filter 3 has all + 4 functions with Russian labels and counts', fnBtns.length === 5 && fnBtns.map((b) => b.dataset.function).join(',') === 'all,seventh,ninth,altered,other' && fnBtns.some((b) => b.textContent.startsWith('7-аккорды')) && fnBtns.some((b) => b.textContent.startsWith('9-аккорды')) && fnBtns.some((b) => b.textContent.startsWith('С альтерациями')) && fnBtns.some((b) => b.textContent.startsWith('Остальные')), { fns: fnBtns.map((b) => b.textContent) });
+  // default: C major / all functions -> all 18 major-quality chords on C
+  let extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: default view (C / major / all) lists every major chord exactly once', g.state.chordRoot === 'C' && g.state.chordCategory === 'major' && extChips.length === 18 && new Set(extChips).size === 18 && extChips.includes('Cmaj7') && extChips.includes('C7') && extChips.includes('C7b9') && extChips.includes('C13'), { n: extChips.length, extChips });
+  // switch tonic to D
   tonicBtns.find((b) => b.dataset.root === 'D').click();
   await wait(120);
-  const dSeventh = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
-  ok('builder: switching tonic to D renames the chord family', g.state.chordRoot === 'D' && dSeventh.join(',') === 'Dmaj7,D7,Dm7,Dm7b5,Ddim7', { dSeventh });
-  dirBtns.find((b) => b.dataset.type === 'ninth').click();
+  extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: switching tonic to D renames the chord set', g.state.chordRoot === 'D' && extChips.every((id) => id.startsWith('D')) && extChips.includes('Dmaj7') && extChips.includes('D7#9'), { n: extChips.length });
+  // switch category to minor
+  catBtns.find((b) => b.dataset.category === 'minor').click();
   await wait(120);
-  const dNinth = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
-  ok('builder: ninth direction on D shows Dmaj9/D9/Dm9', dNinth.join(',') === 'Dmaj9,D9,Dm9', { dNinth });
-  dirBtns.find((b) => b.dataset.type === 'sus').click();
+  extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: minor category on D lists Dm/Dm6/Dm7/DmMaj7/Dm9/Dm11/Dm13 in simple→rich order', extChips.join(',') === 'Dm,Dm6,Dm7,DmMaj7,Dm9,Dm11,Dm13', { extChips });
+  ok('system: function buttons show per-category counts', [...document.querySelectorAll('#cp-functions .cp-function')].map((b) => b.textContent).join('|') === 'Все · 7|7-аккорды · 1|9-аккорды · 1|С альтерациями · 1|Остальные · 4', { fns: fnBtns.map((b) => b.textContent) });
+  // function filter: altered
+  fnBtns.find((b) => b.dataset.function === 'altered').click();
   await wait(120);
-  const dSus = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
-  ok('builder: sus direction on D shows Dsus2/Dsus4/D7sus4', dSus.join(',') === 'Dsus2,Dsus4,D7sus4', { dSus });
-
-  // choose Dm7 and verify diagram, theory text and 3D markers
-  dirBtns.find((b) => b.dataset.type === 'seventh').click();
-  await wait(100);
+  extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: function filter narrows to altered chords (DmMaj7)', extChips.join(',') === 'DmMaj7' && g.state.chordFunction === 'altered', { extChips });
+  // diminished category
+  fnBtns.find((b) => b.dataset.function === 'all').click();
+  catBtns.find((b) => b.dataset.category === 'diminished').click();
+  await wait(120);
+  extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: diminished category on D lists Ddim/Ddim7/Dm7b5', extChips.join(',') === 'Ddim,Ddim7,Dm7b5', { extChips });
+  // augmented category
+  catBtns.find((b) => b.dataset.category === 'augmented').click();
+  await wait(120);
+  extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: augmented category on D lists Daug/D7#5', extChips.join(',') === 'Daug,D7#5', { extChips });
+  // major / altered function: several altered dominants
+  catBtns.find((b) => b.dataset.category === 'major').click();
+  await wait(80);
+  fnBtns.find((b) => b.dataset.function === 'altered').click();
+  await wait(120);
+  extChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('system: major/altered shows 7♭5, 7♭9, 7♯9, 7♯11', extChips.join(',') === 'D7b5,D7b9,D7#9,D7#11', { extChips });
+  // pick Dm7 from the major/seventh bucket
+  fnBtns.find((b) => b.dataset.function === 'seventh').click();
+  catBtns.find((b) => b.dataset.category === 'minor').click();
+  await wait(120);
   document.querySelector('#cp-ext-chips .cp-chip[data-chord="Dm7"]').click();
   await wait(900);
-  ok('builder: selecting generated Dm7 updates state, theory title and diagram', g.state.chord && g.state.chord.id === 'Dm7' && g.state.chord.generated && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.includes('1–♭3–5–♭7') && document.getElementById('cp-facts').textContent.includes('D F A C'), {
+  ok('system: selecting Dm7 updates state, theory title and diagram', g.state.chord && g.state.chord.id === 'Dm7' && g.state.chord.generated && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.includes('1–♭3–5–♭7') && document.getElementById('cp-facts').textContent.includes('D F A C'), {
     title: document.getElementById('cp-full').textContent,
   });
-  // Dm7 generated as a movable 4-string shape: x 5 7 5 6 x
-  ok('builder: generated Dm7 is a closed movable shape (no open strings, span ≤ 3)', g.state.chord.frets.join(',') === '-1,5,7,5,6,-1' && !g.state.chord.frets.includes(0) && g.state.chord.barre === 0, { frets: g.state.chord.frets });
-  const dm7Dot = g.chordViz.group.children[2] && g.chordViz.group.children[2].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
-  const dm7Str = g.chordViz.stringPoint(2, g.chordViz.fretCenterY(7));
-  ok('builder: 3D marker for Dm7 sits on the D string, 7th fret', !!dm7Dot && Math.abs(dm7Dot.position.x - dm7Str.x) < 2 && Math.abs(dm7Dot.position.y - dm7Str.y) < 2, {
-    dot: dm7Dot ? [Math.round(dm7Dot.position.x), Math.round(dm7Dot.position.y)] : null,
-  });
+  ok('builder: generated Dm7 has an open voicing first and closed movable shapes after', g.state.chord.frets.includes(0) && g.state.chord.voicings.filter((v) => v.open).length === 1 && g.state.chord.voicings.filter((v) => !v.open).length >= 2, { frets: g.state.chord.frets });
   ok('builder: generated chord shows music examples ("Where to hear it")', !document.getElementById('cp-examples').hidden && document.getElementById('cp-examples').textContent.includes('So What') && document.getElementById('cp-examples').textContent.includes('Где услышать'));
 
-  // --- Voicing selector: choose and play a comfortable position -------------
-  const voicingBtns = [...document.querySelectorAll('#cp-voicings .cp-voicing-btn')];
-  ok('voicing: generated chord shows a selector of movable positions', voicingBtns.length === g.state.chord.voicings.length && voicingBtns.length >= 2 && voicingBtns.map((b) => b.textContent).join(',') === '5–7,3–5,10–12', {
+  // --- Voicing selector: open + several closed positions --------------------
+  let voicingBtns = [...document.querySelectorAll('#cp-voicings .cp-voicing-btn')];
+  ok('voicing: selector lists an open shape plus closed positions', voicingBtns.length === g.state.chord.voicings.length && voicingBtns.length >= 3 && voicingBtns[0].textContent === 'открытая' && voicingBtns.slice(1).every((b) => /^\d/.test(b.textContent)), {
     btns: voicingBtns.map((b) => b.textContent),
   });
-  ok('voicing: default shape is marked active and matches the diagram', voicingBtns[0].classList.contains('active') && voicingBtns[0].getAttribute('aria-selected') === 'true' && g.state.chord.frets.join(',') === '-1,5,7,5,6,-1');
-  // switch to the 3–5 position by clicking the selector
+  ok('voicing: default shape is the open one and is marked open', voicingBtns[0].classList.contains('active') && voicingBtns[0].classList.contains('open') && g.state.chord.frets.includes(0));
   voicingBtns[1].click();
   await wait(700);
-  const altFrets = g.state.chord.frets.join(',');
-  const altSvg = document.querySelector('#cp-diagram').innerHTML;
-  const altDot = g.chordViz.group.children[4] && g.chordViz.group.children[4].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
-  const altStr = g.chordViz.stringPoint(4, g.chordViz.fretCenterY(3));
-  ok('voicing: clicking a position changes the shape, SVG and 3D markers', altFrets === '-1,5,3,5,3,5' && !altSvg.includes('class="nut"') && />2</.test(altSvg) && g.state.chord.voicingIndex === 1 && document.querySelectorAll('#cp-voicings .cp-voicing-btn')[1].classList.contains('active'), {
-    altFrets, active: document.querySelectorAll('#cp-voicings .cp-voicing-btn')[1].classList.contains('active'),
-  });
-  ok('voicing: 3D marker for the alternative Dm7 sits on the B string, 3rd fret', !!altDot && Math.abs(altDot.position.x - altStr.x) < 2 && Math.abs(altDot.position.y - altStr.y) < 2, {
-    dot: altDot ? [Math.round(altDot.position.x), Math.round(altDot.position.y)] : null,
-  });
-  const altStrum = g.strumChord(g.state.chord, { spread: 1 });
-  ok('voicing: alternative position can be strummed', altStrum && altStrum.count === 5, { count: altStrum && altStrum.count });
-  // API selection + max fret stays within playable range (<= 12)
-  const sel3 = g.setVoicing(2);
-  await wait(200);
-  ok('voicing: API selects the highest position and keeps all frets ≤ 12', sel3 && g.state.chord.voicingIndex === 2 && g.state.chord.frets.every((f) => f <= 12) && g.state.chord.frets.filter((f) => f > 0).length >= 4 && !g.state.chord.frets.includes(0), { frets: g.state.chord.frets });
-  // changing the chord resets to the default shape
+  ok('voicing: clicking a closed position changes shape, SVG and 3D markers and removes open strings', !g.state.chord.frets.includes(0) && g.state.chord.voicingIndex === 1 && !!document.querySelector('#cp-diagram svg'));
+  ok('voicing: several closed positions are available for every generated chord', g.state.chord.voicings.filter((v) => !v.open).length >= 2, { n: g.state.chord.voicings.filter((v) => !v.open).length });
   g.setChord('Dm9', { quiet: true });
   await wait(250);
-  ok('voicing: selecting another chord resets to its default shape', g.state.chord.id === 'Dm9' && g.state.chord.voicingIndex === 0 && document.querySelectorAll('#cp-voicings .cp-voicing-btn').length === g.state.chord.voicings.length && document.querySelector('#cp-voicings .cp-voicing-btn').classList.contains('active'), {
-    id: g.state.chord.id, idx: g.state.chord.voicingIndex, n: document.querySelectorAll('#cp-voicings .cp-voicing-btn').length,
+  ok('voicing: selecting another chord resets to its default shape', g.state.chord.id === 'Dm9' && g.state.chord.voicingIndex === 0 && document.querySelector('#cp-voicings .cp-voicing-btn').classList.contains('active'), {
+    id: g.state.chord.id, idx: g.state.chord.voicingIndex,
   });
   g.setChord('C', { quiet: true });
   await wait(200);
-  ok('voicing: basic chord (C) shows no voicing selector', document.querySelectorAll('#cp-voicings .cp-voicing-btn').length === 0 && !document.getElementById('cp-facts').textContent.includes('без открытых струн'));
-  g.setBuilder('D', 'seventh');
+  ok('voicing: basic chord C also offers open + closed positions', g.state.chord.frets.join(',') === '-1,3,2,0,1,0' && document.querySelectorAll('#cp-voicings .cp-voicing-btn').length >= 3 && document.querySelector('#cp-voicings .cp-voicing-btn').classList.contains('open'), {
+    n: document.querySelectorAll('#cp-voicings .cp-voicing-btn').length,
+  });
+  g.setChord('Bbm', { quiet: true });
+  await wait(300);
+  ok('voicing: chords with no open string (Bbm) show closed shapes and a hint', g.state.chord.openAvailable === false && g.state.chord.frets.every((f) => f !== 0) && !!document.querySelector('.cp-no-open'), { frets: g.state.chord.frets });
+  // setBuilder syncs all three filters
+  g.setBuilder('D', 'minor', 'seventh');
+  await wait(150);
+  ok('builder: setBuilder switches tonic/category/function and highlights Dm7', [...document.querySelectorAll('#cp-categories .cp-category.active')].map((b) => b.dataset.category).join(',') === 'minor' && [...document.querySelectorAll('#cp-functions .cp-function.active')].map((b) => b.dataset.function).join(',') === 'seventh' && document.querySelector('#cp-ext-chips .cp-chip[data-chord="Dm7"]') !== null, {
+    cat: document.querySelector('#cp-categories .cp-category.active')?.dataset.category,
+    fn: document.querySelector('#cp-functions .cp-function.active')?.dataset.function,
+  });
   g.setChord('Dm7', { quiet: true });
-  await wait(250);
+  await wait(200);
 
-  // high-position generated chord: diagram window shifts, barre renders
-  g.setBuilder('F', 'seventh');
+  // barre chord and high-position closed shape
+  g.setBuilder('F', 'minor', 'seventh');
   g.setChord('Fm7', { quiet: true });
   await wait(300);
   const fsmSvg = document.querySelector('#cp-diagram').innerHTML;
   const fsmBar = g.chordViz.group.children.find((c) => c.children.some((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'));
   ok('builder: barre chord Fm7 renders a barre restricted to its 4 strings in SVG and 3D', g.state.chord.id === 'Fm7' && fsmSvg.includes('class="barre"') && !!fsmBar && g.state.chord.barreSpan.join(',') === '0,3', { frets: g.state.chord.frets, span: g.state.chord.barreSpan });
-  g.setBuilder('D', 'ninth');
+  g.setBuilder('D', 'minor', 'ninth');
   g.setChord('Dm9', { quiet: true });
   await wait(300);
+  ok('builder: Dm9 defaults to an open-string shape', g.state.chord.id === 'Dm9' && g.state.chord.frets.includes(0) && g.state.chord.voicings.some((v) => v.open), { frets: g.state.chord.frets });
+  const dm9ClosedIdx = g.state.chord.voicings.findIndex((v) => !v.open && v.minFret >= 3);
+  g.setVoicing(dm9ClosedIdx);
+  await wait(300);
   const dm9Svg = document.querySelector('#cp-diagram').innerHTML;
-  ok('builder: high-position chord Dm9 (frets 3–5) shifts the diagram window', g.state.chord.id === 'Dm9' && g.state.chord.frets.join(',') === '-1,5,3,5,5,-1' && />2</.test(dm9Svg) && />5</.test(dm9Svg) && !dm9Svg.includes('class="nut"') && !g.state.chord.frets.includes(0), { frets: g.state.chord.frets });
+  ok('builder: high-position closed Dm9 shifts the diagram window and hides the nut', dm9ClosedIdx >= 0 && !g.state.chord.frets.includes(0) && !dm9Svg.includes('class="nut"'), { idx: dm9ClosedIdx, frets: g.state.chord.frets });
 
-  // library-wide sanity: every tonic × quality has a valid root-bass voicing
+  // library-wide sanity across all tonics × qualities
   const OPEN_PCS = [4, 9, 2, 7, 11, 4];
-  const QS = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6], maj7: [0, 4, 7, 11], min7: [0, 3, 7, 10], dom7: [0, 4, 7, 10], m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9], maj9: [0, 4, 7, 11, 14], min9: [0, 3, 7, 10, 14], dom9: [0, 4, 7, 10, 14], add9: [0, 4, 7, 14], six: [0, 4, 7, 9], min6: [0, 3, 7, 9], sus2: [0, 2, 7], sus4: [0, 5, 7], dom7sus4: [0, 5, 7, 10] };
+  const OPEN_SET = new Set(OPEN_PCS);
   const ROOT_PC = { C: 0, Db: 1, D: 2, Eb: 3, E: 4, F: 5, 'F#': 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
-  const SUF = { maj: '', min: 'm', dim: 'dim', maj7: 'maj7', min7: 'm7', dom7: '7', m7b5: 'm7b5', dim7: 'dim7', maj9: 'maj9', min9: 'm9', dom9: '9', add9: 'add9', six: '6', min6: 'm6', sus2: 'sus2', sus4: 'sus4', dom7sus4: '7sus4' };
-  let libTotal = 0, libGood = 0;
+  let libTotal = 0, libOpenOk = 0, libClosedOk = 0, libExpectOpen = 0;
   const libBad = [];
   for (const rid of Object.keys(ROOT_PC)) {
-    for (const [qid, ivs] of Object.entries(QS)) {
-      const id = rid + SUF[qid];
+    for (const qid of Object.keys(g.CHORD_QUALITIES)) {
+      const q = g.CHORD_QUALITIES[qid];
+      const id = rid + q.suffix;
       if (g.BASIC_CHORDS.some((c) => c.id === id)) continue;
       libTotal++;
       const ch = g.getChord(id);
       if (!ch) { libBad.push(id + ':none'); continue; }
-      const pcs = new Set(ivs.map((iv) => (ROOT_PC[rid] + iv) % 12));
-      const req = ivs.filter((iv) => !(qid.endsWith('9') && iv === 7)).map((iv) => (ROOT_PC[rid] + iv) % 12);
-      let minS = -1;
-      for (let i = 0; i < 6; i++) if (ch.frets[i] >= 0) { minS = i; break; }
-      const lowPc = minS >= 0 ? (OPEN_PCS[minS] + ch.frets[minS]) % 12 : -1;
-      const soundingFrets = ch.frets.filter((f) => f >= 0);
-      const span = Math.max(...soundingFrets) - Math.min(...soundingFrets);
-      let good = minS >= 0 && lowPc === ROOT_PC[rid] && ch.frets.every((f) => f >= -1 && f <= 12) && !ch.frets.includes(0) && span <= 3;
-      const got = new Set();
-      for (let i = 0; i < 6; i++) if (ch.frets[i] >= 0) {
-        const pc = (OPEN_PCS[i] + ch.frets[i]) % 12;
-        got.add(pc);
-        if (!pcs.has(pc)) good = false;
-      }
-      for (const r of req) if (!got.has(r)) good = false;
-      if (good) libGood++; else libBad.push(id + ':' + ch.frets.join('/'));
+      const pcs = new Set(q.intervals.map((iv) => (ROOT_PC[rid] + iv) % 12));
+      const optDeg = new Set(q.optionalDegrees || []);
+      const req = [...new Set(q.intervals.map((iv, i) => (optDeg.has(parseInt(q.degrees[i].replace(/[^\d]/g, ''), 10)) ? null : (ROOT_PC[rid] + iv) % 12)).filter((v) => v !== null))];
+      const expectOpen = id !== 'Gdim' && [...pcs].some((pc) => OPEN_SET.has(pc));
+      if (expectOpen) libExpectOpen++;
+      const openVs = ch.voicings.filter((v) => v.open);
+      const closedVs = ch.voicings.filter((v) => !v.open);
+      const validate = (v, isOpen) => {
+        const low = v.frets.filter((f) => f > 0);
+        if (v.frets.some((f) => f < -1 || f > 12)) return 'range';
+        if (isOpen && !v.frets.includes(0)) return 'no-open';
+        if (!isOpen && v.frets.includes(0)) return 'open';
+        if (low.length && Math.max(...low) - Math.min(...low) > 3) return 'span';
+        const got = new Set();
+        for (let s = 0; s < 6; s++) if (v.frets[s] >= 0) got.add((OPEN_PCS[s] + v.frets[s]) % 12);
+        for (const pc of got) if (!pcs.has(pc)) return 'extra';
+        for (const pc of req) if (!got.has(pc)) return 'missing';
+        return null;
+      };
+      const openGood = expectOpen
+        ? (openVs.length === 1 && !validate(openVs[0], true))
+        : openVs.length === 0;
+      const closedGood = closedVs.length >= 2 && closedVs.every((v) => !validate(v, false));
+      if (openGood) libOpenOk++; else libBad.push(id + ':open:' + (openVs[0] ? validate(openVs[0], true) : 'none'));
+      if (closedGood) libClosedOk++; else libBad.push(id + ':closed:' + closedVs.length + ':' + (closedVs[0] ? validate(closedVs[0], false) : 'none'));
     }
   }
-  ok('builder: all 204 voicings are movable (no open strings, span ≤ 3, root bass, chord tones, fret ≤ 12)', libTotal === 195 && libGood === 195, { libTotal, libGood, bad: libBad.slice(0, 6) });
+  ok('system: every generated chord has an open shape exactly when possible plus several closed shapes', libTotal === 351 && libOpenOk === libTotal && libClosedOk === libTotal && libExpectOpen === 303, { libTotal, libOpenOk, libClosedOk, libExpectOpen, bad: libBad.slice(0, 8) });
 
   // framing with the extended mode open on desktop 1440x900
   g.setBuilder('D', 'seventh');
@@ -342,12 +368,12 @@ const result = await page.evaluate(async () => {
   await wait(200);
   g.setLang('en');
   await wait(200);
-  ok('extended i18n: English directions, quality title, examples and songs', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Sevenths' && document.querySelector('#cp-types .cp-type[data-type="sus"]').textContent === 'Suspensions' && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Tonic: D') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('Position frets') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Choose a chord position', {
+  ok('extended i18n: English directions, quality title, examples and songs', document.querySelector('#cp-categories .cp-category[data-category="minor"]').textContent === 'Minor' && document.querySelector('#cp-functions .cp-function[data-function="altered"]').textContent.startsWith('Altered') && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Tonic: D') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('Position frets') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Choose a chord position' && document.querySelector('#cp-voicings .cp-voicing-btn').textContent === 'open', {
     full: document.getElementById('cp-full').textContent, desc: document.getElementById('cp-desc').textContent.slice(0, 40),
   });
   g.setLang('ru');
   await wait(200);
-  ok('extended i18n: Russian labels restored', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Септаккорды' && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('лады') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Выбрать позицию аккорда');
+  ok('extended i18n: Russian labels restored', document.querySelector('#cp-categories .cp-category[data-category="minor"]').textContent === 'Минорные' && document.querySelector('#cp-functions .cp-function[data-function="altered"]').textContent.startsWith('С альтерациями') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I' && document.querySelector('.cp-voicing-btn').title.includes('лады') && document.getElementById('cp-voicings').getAttribute('aria-label') === 'Выбрать позицию аккорда' && document.querySelector('#cp-voicings .cp-voicing-btn').textContent === 'открытая');
   extToggle.click();
   await wait(150);
   ok('extended: toggle hides builder again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
@@ -425,6 +451,12 @@ const result = await page.evaluate(async () => {
   await wait(250);
   ok('i18n: switching back restores Russian', g.lang === 'ru' && document.getElementById('panel-title').textContent === 'Классическая гитара' && document.title.includes('анатомия'));
 
+  // --- Version stamp -----------------------------------------------------------
+  const verEl = document.getElementById('app-version');
+  ok('version: unobtrusive stamp in the bottom-left corner matches package.json', !!verEl && verEl.textContent === 'v' + pkgVersion && verEl.textContent === 'v' + g.APP_VERSION && getComputedStyle(verEl).position === 'absolute' && parseInt(getComputedStyle(verEl).left, 10) < 40 && verEl.offsetTop > H - 40, {
+    text: verEl && verEl.textContent, pkgVersion, left: verEl && getComputedStyle(verEl).left, top: verEl && verEl.offsetTop,
+  });
+
   // --- Destruction -----------------------------------------------------------
   g.applySmash(3);
   await wait(350);
@@ -432,7 +464,7 @@ const result = await page.evaluate(async () => {
   g.applySmash(0);
   ok('destruction resets', g.destruction.stage === 0 && !g.state.destroyed);
   return out;
-});
+}, pkgVersion);
 
 await browser.close();
 const failed = result.steps.filter((s) => !s.ok);

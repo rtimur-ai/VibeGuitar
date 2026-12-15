@@ -1,6 +1,7 @@
-// Music-theory foundation for the extended chord builder: twelve tonics,
-// construction directions (triad → seventh → ninth, added tones, suspensions)
-// and an automatic guitar voicing finder (standard tuning, root in the bass).
+// Music-theory foundation for the chord system: twelve tonics, the complete
+// catalogue of chord qualities grouped into families, and an automatic guitar
+// voicing finder (standard tuning) that produces an open-string shape when one
+// exists plus several closed, movable shapes at different neck positions.
 
 // Tonic list uses practical guitar spellings (Db, Eb, Ab, Bb) so chord ids
 // map to the familiar names: Cmaj7, Ebm7, Bbmaj9, F#sus4, ...
@@ -23,35 +24,62 @@ const ROOT_BY_ID = Object.fromEntries(ROOTS.map((r) => [r.id, r]));
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
 
-// Construction directions (families of chords built from the tonic).
-export const CHORD_DIRECTIONS = [
-  { id: 'triad',   qualities: ['maj', 'min', 'dim'] },
-  { id: 'seventh', qualities: ['maj7', 'dom7', 'min7', 'm7b5', 'dim7'] },
-  { id: 'ninth',   qualities: ['maj9', 'dom9', 'min9'] },
-  { id: 'add',     qualities: ['add9', 'six', 'min6'] },
-  { id: 'sus',     qualities: ['sus2', 'sus4', 'dom7sus4'] },
+// The chord system is a 3-level filter:
+//   1) tonic (ROOTS)
+//   2) category — major / minor / diminished / augmented
+//   3) function — sevenths / ninths / altered tones / other jazz chords
+// Every quality belongs to exactly one category and one function, so each
+// chord appears in the list once (no duplicated columns).
+export const CHORD_CATEGORIES = [
+  // ordered simple → rich so the chord chips read like a chord dictionary
+  { id: 'major',      qualities: ['maj', 'six', 'add9', 'sus2', 'sus4', 'maj7', 'dom7', 'dom7sus4', 'maj9', 'dom9', 'dom7b5', 'dom7b9', 'dom7s9', 'dom7s11', 'maj11', 'dom11', 'maj13', 'dom13'] },
+  { id: 'minor',      qualities: ['min', 'min6', 'min7', 'minMaj7', 'min9', 'min11', 'min13'] },
+  { id: 'diminished', qualities: ['dim', 'dim7', 'm7b5'] },
+  { id: 'augmented',  qualities: ['aug', 'aug7'] },
 ];
 
-// quality: intervals in semitones from the tonic (9th = 14), degrees for the
-// interval formula, suffix for the chord id, optional fifth for 9th voicings.
+export const CHORD_FUNCTIONS = [
+  { id: 'seventh', qualities: ['maj7', 'dom7', 'min7', 'dim7'] },
+  { id: 'ninth',   qualities: ['maj9', 'dom9', 'min9'] },
+  { id: 'altered', qualities: ['m7b5', 'minMaj7', 'aug7', 'dom7b5', 'dom7b9', 'dom7s9', 'dom7s11'] },
+  { id: 'other',   qualities: ['maj', 'min', 'dim', 'aug', 'six', 'min6', 'add9', 'sus2', 'sus4', 'dom7sus4', 'maj11', 'dom11', 'min11', 'maj13', 'dom13', 'min13'] },
+];
+
+// quality: intervals in semitones from the tonic (9th = 14, 11th = 17, 13th = 21,
+// ♭9 = 13, ♯9 = 15, ♯11 = 18), degrees for the interval formula, suffix for the
+// chord id, category/function for the filters, optionalDegrees for tones a
+// compact guitar voicing may omit (fifth in 9/11/13/altered dominants).
 export const CHORD_QUALITIES = {
-  maj:      { suffix: '',      disp: '',      direction: 'triad',   intervals: [0, 4, 7],           degrees: ['1', '3', '5'] },
-  min:      { suffix: 'm',     disp: 'm',     direction: 'triad',   intervals: [0, 3, 7],           degrees: ['1', '♭3', '5'] },
-  dim:      { suffix: 'dim',   disp: 'dim',   direction: 'triad',   intervals: [0, 3, 6],           degrees: ['1', '♭3', '♭5'] },
-  maj7:     { suffix: 'maj7',  disp: 'maj7',  direction: 'seventh', intervals: [0, 4, 7, 11],       degrees: ['1', '3', '5', '7'] },
-  min7:     { suffix: 'm7',    disp: 'm7',    direction: 'seventh', intervals: [0, 3, 7, 10],       degrees: ['1', '♭3', '5', '♭7'] },
-  dom7:     { suffix: '7',     disp: '7',     direction: 'seventh', intervals: [0, 4, 7, 10],       degrees: ['1', '3', '5', '♭7'] },
-  m7b5:     { suffix: 'm7b5',  disp: 'm7♭5',  direction: 'seventh', intervals: [0, 3, 6, 10],       degrees: ['1', '♭3', '♭5', '♭7'] },
-  dim7:     { suffix: 'dim7',  disp: 'dim7',  direction: 'seventh', intervals: [0, 3, 6, 9],        degrees: ['1', '♭3', '♭5', '♭♭7'] },
-  maj9:     { suffix: 'maj9',  disp: 'maj9',  direction: 'ninth',   intervals: [0, 4, 7, 11, 14],   degrees: ['1', '3', '5', '7', '9'],   omitFifth: true },
-  min9:     { suffix: 'm9',    disp: 'm9',    direction: 'ninth',   intervals: [0, 3, 7, 10, 14],   degrees: ['1', '♭3', '5', '♭7', '9'], omitFifth: true },
-  dom9:     { suffix: '9',     disp: '9',     direction: 'ninth',   intervals: [0, 4, 7, 10, 14],   degrees: ['1', '3', '5', '♭7', '9'],  omitFifth: true },
-  add9:     { suffix: 'add9',  disp: 'add9',  direction: 'add',     intervals: [0, 4, 7, 14],       degrees: ['1', '3', '5', '9'] },
-  six:      { suffix: '6',     disp: '6',     direction: 'add',     intervals: [0, 4, 7, 9],        degrees: ['1', '3', '5', '6'] },
-  min6:     { suffix: 'm6',    disp: 'm6',    direction: 'add',     intervals: [0, 3, 7, 9],        degrees: ['1', '♭3', '5', '6'] },
-  sus2:     { suffix: 'sus2',  disp: 'sus2',  direction: 'sus',     intervals: [0, 2, 7],           degrees: ['1', '2', '5'] },
-  sus4:     { suffix: 'sus4',  disp: 'sus4',  direction: 'sus',     intervals: [0, 5, 7],           degrees: ['1', '4', '5'] },
-  dom7sus4: { suffix: '7sus4', disp: '7sus4', direction: 'sus',     intervals: [0, 5, 7, 10],       degrees: ['1', '4', '5', '♭7'] },
+  maj:      { suffix: '',      disp: '',       category: 'major',      function: 'other',   intervals: [0, 4, 7],              degrees: ['1', '3', '5'],                       optionalDegrees: [] },
+  min:      { suffix: 'm',     disp: 'm',      category: 'minor',      function: 'other',   intervals: [0, 3, 7],              degrees: ['1', '♭3', '5'],                     optionalDegrees: [] },
+  dim:      { suffix: 'dim',   disp: 'dim',    category: 'diminished', function: 'other',   intervals: [0, 3, 6],              degrees: ['1', '♭3', '♭5'],                    optionalDegrees: [] },
+  aug:      { suffix: 'aug',   disp: 'aug',    category: 'augmented',  function: 'other',   intervals: [0, 4, 8],              degrees: ['1', '3', '♯5'],                     optionalDegrees: [] },
+  maj7:     { suffix: 'maj7',  disp: 'maj7',   category: 'major',      function: 'seventh', intervals: [0, 4, 7, 11],          degrees: ['1', '3', '5', '7'],                 optionalDegrees: [] },
+  min7:     { suffix: 'm7',    disp: 'm7',     category: 'minor',      function: 'seventh', intervals: [0, 3, 7, 10],          degrees: ['1', '♭3', '5', '♭7'],               optionalDegrees: [] },
+  dom7:     { suffix: '7',     disp: '7',      category: 'major',      function: 'seventh', intervals: [0, 4, 7, 10],          degrees: ['1', '3', '5', '♭7'],                optionalDegrees: [] },
+  m7b5:     { suffix: 'm7b5',  disp: 'm7♭5',   category: 'diminished', function: 'altered', intervals: [0, 3, 6, 10],          degrees: ['1', '♭3', '♭5', '♭7'],              optionalDegrees: [] },
+  dim7:     { suffix: 'dim7',  disp: 'dim7',   category: 'diminished', function: 'seventh', intervals: [0, 3, 6, 9],           degrees: ['1', '♭3', '♭5', '♭♭7'],             optionalDegrees: [] },
+  minMaj7:  { suffix: 'mMaj7', disp: 'mMaj7',  category: 'minor',      function: 'altered', intervals: [0, 3, 7, 11],          degrees: ['1', '♭3', '5', '7'],                 optionalDegrees: [] },
+  aug7:     { suffix: '7#5',   disp: '7♯5',    category: 'augmented',  function: 'altered', intervals: [0, 4, 8, 10],          degrees: ['1', '3', '♯5', '♭7'],               optionalDegrees: [] },
+  maj9:     { suffix: 'maj9',  disp: 'maj9',   category: 'major',      function: 'ninth',   intervals: [0, 4, 7, 11, 14],      degrees: ['1', '3', '5', '7', '9'],             optionalDegrees: [5] },
+  min9:     { suffix: 'm9',    disp: 'm9',     category: 'minor',      function: 'ninth',   intervals: [0, 3, 7, 10, 14],      degrees: ['1', '♭3', '5', '♭7', '9'],          optionalDegrees: [5] },
+  dom9:     { suffix: '9',     disp: '9',      category: 'major',      function: 'ninth',   intervals: [0, 4, 7, 10, 14],      degrees: ['1', '3', '5', '♭7', '9'],           optionalDegrees: [5] },
+  add9:     { suffix: 'add9',  disp: 'add9',   category: 'major',      function: 'other',   intervals: [0, 4, 7, 14],          degrees: ['1', '3', '5', '9'],                 optionalDegrees: [] },
+  six:      { suffix: '6',     disp: '6',      category: 'major',      function: 'other',   intervals: [0, 4, 7, 9],           degrees: ['1', '3', '5', '6'],                 optionalDegrees: [] },
+  min6:     { suffix: 'm6',    disp: 'm6',     category: 'minor',      function: 'other',   intervals: [0, 3, 7, 9],           degrees: ['1', '♭3', '5', '6'],                optionalDegrees: [] },
+  sus2:     { suffix: 'sus2',  disp: 'sus2',   category: 'major',      function: 'other',   intervals: [0, 2, 7],              degrees: ['1', '2', '5'],                      optionalDegrees: [] },
+  sus4:     { suffix: 'sus4',  disp: 'sus4',   category: 'major',      function: 'other',   intervals: [0, 5, 7],              degrees: ['1', '4', '5'],                      optionalDegrees: [] },
+  dom7sus4: { suffix: '7sus4', disp: '7sus4',  category: 'major',      function: 'other',   intervals: [0, 5, 7, 10],          degrees: ['1', '4', '5', '♭7'],                optionalDegrees: [] },
+  maj11:    { suffix: 'maj11', disp: 'maj11',  category: 'major',      function: 'other',   intervals: [0, 4, 7, 11, 14, 17],  degrees: ['1', '3', '5', '7', '9', '11'],      optionalDegrees: [5, 9] },
+  dom11:    { suffix: '11',    disp: '11',     category: 'major',      function: 'other',   intervals: [0, 4, 7, 10, 14, 17],  degrees: ['1', '3', '5', '♭7', '9', '11'],     optionalDegrees: [5, 9] },
+  min11:    { suffix: 'm11',   disp: 'm11',    category: 'minor',      function: 'other',   intervals: [0, 3, 7, 10, 14, 17],  degrees: ['1', '♭3', '5', '♭7', '9', '11'],    optionalDegrees: [5, 9] },
+  maj13:    { suffix: 'maj13', disp: 'maj13',  category: 'major',      function: 'other',   intervals: [0, 4, 7, 11, 14, 17, 21], degrees: ['1', '3', '5', '7', '9', '11', '13'], optionalDegrees: [5, 9, 11] },
+  dom13:    { suffix: '13',    disp: '13',     category: 'major',      function: 'other',   intervals: [0, 4, 7, 10, 14, 17, 21], degrees: ['1', '3', '5', '♭7', '9', '11', '13'], optionalDegrees: [5, 9, 11] },
+  min13:    { suffix: 'm13',   disp: 'm13',    category: 'minor',      function: 'other',   intervals: [0, 3, 7, 10, 14, 17, 21], degrees: ['1', '♭3', '5', '♭7', '9', '11', '13'], optionalDegrees: [5, 9, 11] },
+  dom7b5:   { suffix: '7b5',   disp: '7♭5',    category: 'major',      function: 'altered', intervals: [0, 4, 6, 10],          degrees: ['1', '3', '♭5', '♭7'],               optionalDegrees: [] },
+  dom7b9:   { suffix: '7b9',   disp: '7♭9',    category: 'major',      function: 'altered', intervals: [0, 4, 7, 10, 13],      degrees: ['1', '3', '5', '♭7', '♭9'],          optionalDegrees: [5] },
+  dom7s9:   { suffix: '7#9',   disp: '7♯9',    category: 'major',      function: 'altered', intervals: [0, 4, 7, 10, 15],      degrees: ['1', '3', '5', '♭7', '♯9'],          optionalDegrees: [5] },
+  dom7s11:  { suffix: '7#11',  disp: '7♯11',   category: 'major',      function: 'altered', intervals: [0, 4, 7, 10, 18],      degrees: ['1', '3', '5', '♭7', '♯11'],         optionalDegrees: [5] },
 };
 
 // Standard tuning, low E = string 0.
@@ -82,7 +110,7 @@ function spellInterval(root, interval, degree) {
   const li = (rootLetterIdx(root) + step) % 7;
   const letter = LETTERS[li];
   const targetPc = (root.pc + interval) % 12;
-  let alter = ((targetPc - LETTER_PC[li] + 6) % 12 + 12) % 12 - 6;
+  const alter = ((targetPc - LETTER_PC[li] + 6) % 12 + 12) % 12 - 6;
   return letter + accidental(alter);
 }
 
@@ -101,7 +129,7 @@ export function chordDisplayName(rootId, qualityId) {
   return rootDisplay(root) + CHORD_QUALITIES[qualityId].disp;
 }
 
-// Parse an extended id such as 'Ebm7', 'F#sus4', 'Adim' into (root, quality).
+// Parse an extended id such as 'Ebm7', 'F#sus4', 'Adim', 'C7#5' into (root, quality).
 export function parseChordId(id) {
   for (const root of ROOTS) {
     if (!id.startsWith(root.id)) continue;
@@ -165,19 +193,31 @@ function assignFingers(frets) {
   return best;
 }
 
+function voicingMeta(frets, minFret, maxFret) {
+  const open = frets.some((f) => f === 0);
+  return { open, kind: open ? 'open' : 'closed', minFret, maxFret };
+}
+
+function qualityPcInfo(rootPc, quality) {
+  const pcsWithDegree = quality.intervals.map((iv, k) => ({
+    pc: (rootPc + iv) % 12,
+    deg: parseInt(quality.degrees[k].replace(/[^\d]/g, ''), 10),
+  }));
+  const optionalDegrees = new Set(quality.optionalDegrees || []);
+  const optionalPcs = new Set(pcsWithDegree.filter((p) => optionalDegrees.has(p.deg)).map((p) => p.pc));
+  const pcs = pcsWithDegree.map((p) => p.pc);
+  const required = [...new Set(pcs.filter((pc) => !optionalPcs.has(pc)))];
+  return { pcs, pcsWithDegree, optionalPcs, required, allPcs: new Set(pcs) };
+}
+
 // ---------------------------------------------------------------------------
-// Voicing search: movable jazz-style shapes — no open strings, root in the
-// bass, contiguous strings, all chord tones (the fifth may be omitted in
-// ninth chords), fret span ≤ 3 (four frets inclusive, within a normal hand).
-// Returns several shapes at different neck positions so the player can pick
-// the most comfortable one; index 0 is the default (best-scored) shape.
+// Closed voicing search: movable jazz-style shapes — no open strings, root in
+// the bass, contiguous strings, all required chord tones (optional extensions
+// may be omitted), fret span ≤ 3 (four frets inclusive). Returns several shapes
+// at different neck positions; index 0 is the best-scored default.
 // ---------------------------------------------------------------------------
-function collectVoicings(rootPc, quality) {
-  const pcs = quality.intervals.map((iv) => (rootPc + iv) % 12);
-  const pcsWithDegree = quality.intervals.map((iv, k) => ({ pc: (rootPc + iv) % 12, deg: parseInt(quality.degrees[k].replace(/[^\d]/g, ''), 10) }));
-  const optionalPc = quality.omitFifth ? pcsWithDegree.find((p) => p.deg === 5)?.pc : null;
-  const required = [...new Set(pcs.filter((pc) => pc !== optionalPc))];
-  const allPcs = new Set(pcs);
+function collectClosedVoicings(rootPc, quality) {
+  const { pcsWithDegree, optionalPcs, required, allPcs } = qualityPcInfo(rootPc, quality);
   const found = [];
   const seen = new Set();
 
@@ -227,13 +267,17 @@ function collectVoicings(rootPc, quality) {
             }
             score -= fsum * 0.6;
             score -= fmax * 1.4;
-            if (optionalPc !== null && !set.has(optionalPc)) score -= 16;
+            if (optionalPcs.size) {
+              let optCount = 0;
+              for (const opc of optionalPcs) if (set.has(opc)) optCount++;
+              score += optCount * 4 - 6;
+            }
             let rootCount = 0;
             for (let s = b; s <= e; s++) if ((OPEN_PC[s] + frets[s]) % 12 === rootPc) rootCount++;
             score += (rootCount - 1) * 4;
-            // prefer shapes whose top string carries the 3rd/7th/9th (jazz colour tones)
+            // prefer shapes whose top string carries the 3rd/7th/9th/11th/13th colour tones
             const topPc = (OPEN_PC[e] + frets[e]) % 12;
-            const colour = pcsWithDegree.filter((p) => [3, 7, 9].includes(p.deg) || p.deg === 4 || p.deg === 2 || p.deg === 6).map((p) => p.pc);
+            const colour = pcsWithDegree.filter((p) => [2, 3, 4, 6, 7, 9, 11, 13].includes(p.deg)).map((p) => p.pc);
             if (colour.includes(topPc)) score += 4;
             found.push({
               frets: frets.slice(), fingers: fa.fingers, barre: fa.barre, barreSpan: fa.span,
@@ -276,8 +320,90 @@ function collectVoicings(rootPc, quality) {
     }
   }
   return picked.map(({ frets, fingers, barre, barreSpan, minFret, maxFret }) => ({
-    frets, fingers, barre, barreSpan, minFret, maxFret,
+    frets, fingers, barre, barreSpan, ...voicingMeta(frets, minFret, maxFret),
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Open-string voicing search: first-position shapes that let at least one
+// string ring open. Bass prefers the root (inversions are allowed when the
+// root is impossible with open strings), strings sound contiguously, every
+// required chord tone is present, and the fretted reach stays within 4 frets.
+// ---------------------------------------------------------------------------
+function collectOpenVoicing(rootPc, quality) {
+  const { pcsWithDegree, optionalPcs, required, allPcs } = qualityPcInfo(rootPc, quality);
+  const found = [];
+
+  for (let b = 0; b <= 4; b++) {
+    for (let e = b + 1; e <= 5; e++) {
+      const count = e - b + 1;
+      const cands = [];
+      for (let s = b; s <= e; s++) {
+        const list = [];
+        for (let f = 0; f <= 4; f++) {
+          if (allPcs.has((OPEN_PC[s] + f) % 12)) list.push(f);
+        }
+        if (!list.length) { cands.length = 0; break; }
+        cands.push(list);
+      }
+      if (cands.length !== count) continue;
+      const frets = [-1, -1, -1, -1, -1, -1];
+      const rec = (k, minF, maxF, hasOpen, fsum) => {
+        if (k === count) {
+          if (!hasOpen) return;
+          const set = new Set();
+          for (let s = b; s <= e; s++) set.add((OPEN_PC[s] + frets[s]) % 12);
+          for (const req of required) if (!set.has(req)) return;
+          const fa = assignFingers(frets);
+          if (!fa) return;
+          const bassPc = (OPEN_PC[b] + frets[b]) % 12;
+          let openCount = 0;
+          for (let s = b; s <= e; s++) if (frets[s] === 0) openCount++;
+          let score = 0;
+          if (bassPc === rootPc) score += 140;
+          else score += 8;
+          score += openCount * 10;
+          score += count === 6 ? 14 : count === 5 ? 16 : count === 4 ? 12 : -18;
+          score -= fsum * 1.2;
+          score -= (minF || 1) * 2;
+          score -= (fa.used || 0) * 2;
+          score -= fa.barre ? 6 : 0;
+          score -= (b === 0 ? 0 : b === 1 ? 2 : b === 2 ? 4 : b === 3 ? 10 : 20);
+          if (optionalPcs.size) {
+            let optCount = 0;
+            for (const opc of optionalPcs) if (set.has(opc)) optCount++;
+            score += optCount * 2;
+          }
+          const topPc = (OPEN_PC[e] + frets[e]) % 12;
+          const colour = pcsWithDegree.filter((p) => [2, 3, 4, 6, 7, 9, 11, 13].includes(p.deg)).map((p) => p.pc);
+          if (colour.includes(topPc)) score += 4;
+          found.push({
+            frets: frets.slice(), fingers: fa.fingers, barre: fa.barre, barreSpan: fa.span,
+            score, minFret: minF, maxFret: maxF, bassString: b, strings: count,
+          });
+          return;
+        }
+        const s = b + k;
+        for (const f of cands[k]) {
+          frets[s] = f;
+          const nMin = f === 0 ? minF : Math.min(minF, f);
+          const nMax = f === 0 ? maxF : Math.max(maxF, f);
+          if (nMax >= 0 && nMax - nMin > 3) continue;
+          rec(k + 1, nMin, nMax, hasOpen || f === 0, fsum + (f > 0 ? f : 0));
+        }
+        frets[s] = -1;
+      };
+      rec(0, 99, -99, false, 0);
+    }
+  }
+
+  found.sort((a, b2) => b2.score - a.score);
+  if (!found.length) return null;
+  const c = found[0];
+  return {
+    frets: c.frets, fingers: c.fingers, barre: c.barre, barreSpan: c.barreSpan,
+    ...voicingMeta(c.frets, c.minFret, c.maxFret),
+  };
 }
 
 const voicingCache = new Map();
@@ -287,7 +413,23 @@ function getVoicings(rootId, qualityId) {
   const q = CHORD_QUALITIES[qualityId];
   if (!root || !q) return [];
   const id = rootId + q.suffix;
-  if (!voicingCache.has(id)) voicingCache.set(id, collectVoicings(root.pc, q));
+  if (!voicingCache.has(id)) {
+    const open = collectOpenVoicing(root.pc, q);
+    const closed = collectClosedVoicings(root.pc, q);
+    if (open) {
+      voicingCache.set(id, [open, ...closed]);
+    } else {
+      // No open-string tone belongs to this chord (e.g. Bb minor: Bb Db F
+      // never matches E A D G B): lead with the lowest near-nut position.
+      const list = closed.map((v) => ({ ...v, openFallback: true }));
+      if (list.length > 1) {
+        let low = 0;
+        for (let i = 1; i < list.length; i++) if (list[i].minFret < list[low].minFret) low = i;
+        if (low !== 0) [list[0], list[low]] = [list[low], list[0]];
+      }
+      voicingCache.set(id, list);
+    }
+  }
   return voicingCache.get(id);
 }
 
@@ -321,13 +463,16 @@ export function generatedChord(rootId, qualityId) {
     root: rootId,
     rootPc: root.pc,
     quality: qualityId,
-    direction: q.direction,
+    category: q.category,
+    function: q.function,
+    direction: q.function,
     generated: true,
     intervals: q.intervals.slice(),
     degrees: q.degrees.slice(),
     formula: q.degrees.join('–'),
     tones: chordTones(rootId, qualityId),
     voicings,
+    openAvailable: voicings.some((vv) => vv.open),
     frets: v ? v.frets : [],
     fingers: v ? v.fingers : [],
     barre: v ? v.barre : 0,
@@ -348,7 +493,9 @@ export function chordMeta(rootId, qualityId) {
     name: chordDisplayName(rootId, qualityId),
     root: rootId,
     quality: qualityId,
-    direction: q.direction,
+    category: q.category,
+    function: q.function,
+    direction: q.function,
     generated: true,
     formula: q.degrees.join('–'),
     tones: chordTones(rootId, qualityId),
@@ -356,9 +503,46 @@ export function chordMeta(rootId, qualityId) {
 }
 
 export function chordsForDirection(rootId, directionId) {
-  const dir = CHORD_DIRECTIONS.find((d) => d.id === directionId);
-  if (!dir || !ROOT_BY_ID[rootId]) return [];
-  return dir.qualities.map((qid) => chordMeta(rootId, qid));
+  // backwards-compatible alias: directionId is a category
+  return qualitiesFor(rootId, directionId, null);
+}
+
+export function qualitiesForView(viewId) {
+  const cat = CHORD_CATEGORIES.find((c) => c.id === viewId);
+  if (cat) return cat.qualities.slice();
+  const fn = CHORD_FUNCTIONS.find((f) => f.id === viewId);
+  if (fn) return fn.qualities.slice();
+  return [];
+}
+
+// Qualities of a tonic filtered by category and function (null = any).
+export function qualitiesFor(rootId, categoryId, functionId) {
+  if (!ROOT_BY_ID[rootId]) return [];
+  const cat = !categoryId || categoryId === 'all' ? null : categoryId;
+  const fn = !functionId || functionId === 'all' ? null : functionId;
+  const list = cat
+    ? (CHORD_CATEGORIES.find((c) => c.id === cat)?.qualities || [])
+    : CHORD_CATEGORIES.flatMap((c) => c.qualities);
+  return list.filter((qid) => CHORD_QUALITIES[qid] && (!fn || CHORD_QUALITIES[qid].function === fn));
+}
+
+export function chordsFor(rootId, categoryId, functionId) {
+  return qualitiesFor(rootId, categoryId, functionId).map((qid) => chordMeta(rootId, qid));
+}
+
+export function bucketCounts(categoryId) {
+  const out = {};
+  for (const fn of CHORD_FUNCTIONS) out[fn.id] = 0;
+  for (const [, q] of Object.entries(CHORD_QUALITIES)) {
+    if (categoryId && q.category !== categoryId) continue;
+    if (out[q.function] != null) out[q.function]++;
+  }
+  return out;
+}
+
+export function chordBucket(qualityId) {
+  const q = CHORD_QUALITIES[qualityId];
+  return q ? { category: q.category, function: q.function } : null;
 }
 
 // Expose generator internals for tests/debug.
@@ -369,27 +553,40 @@ export function debugVoicing(rootId, qualityId) {
 export function rootPc(rootId) {
   return ROOT_BY_ID[rootId] ? ROOT_BY_ID[rootId].pc : null;
 }
-export { ROOT_BY_ID };
+export { ROOT_BY_ID, OPEN_PC };
 
 
-// Russian theory labels (used by ru.js and as the default fallback).
-export const DIRECTION_TEXT = {
-  triad:   { label: 'Трезвучия', tip: 'Основа аккорда: мажор, минор, уменьшенное трезвучие' },
-  seventh: { label: 'Септаккорды', tip: 'К трезвучию добавляется септима: maj7, m7, 7, m7♭5, dim7' },
-  ninth:   { label: 'Нонаккорды', tip: 'Септаккорд с ноной (9-й ступенью): maj9, m9, 9' },
-  add:     { label: 'С надстройками', tip: 'Трезвучие с добавленной ступенью: add9, 6, m6' },
-  sus:     { label: 'С заменами (sus)', tip: 'Терция заменена секундой или квартой: sus2, sus4, 7sus4' },
+// Russian labels for the filter rows (ru.js uses them; en.js has its own).
+export const CATEGORY_TEXT = {
+  major:      { label: 'Мажорные',     tip: 'Аккорды с большой терцией: мажорные трезвучия, сексты, доминантсептаккорды и надстройки' },
+  minor:      { label: 'Минорные',     tip: 'Аккорды с малой терцией: минорные трезвучия, септаккорды, нонаккорды' },
+  diminished: { label: 'Уменьшенные',  tip: 'Уменьшенные и полууменьшенные: dim, dim7, m7♭5' },
+  augmented:  { label: 'Увеличенные',  tip: 'Увеличенное трезвучие и доминантсептаккорд с повышенной квинтой' },
+};
+
+export const FUNCTION_TEXT = {
+  seventh: { label: '7-аккорды',      tip: 'Септаккорды: maj7, m7, 7, dim7' },
+  ninth:   { label: '9-аккорды',      tip: 'Нонаккорды: maj9, m9, 9' },
+  altered: { label: 'С альтерациями', tip: 'С увеличенными и уменьшенными ступенями: 7♭5, 7♯5, 7♭9, 7♯9, 7♯11, m7♭5, mMaj7' },
+  other:   { label: 'Остальные',      tip: 'Трезвучия, 6, add9, sus, 11 и 13 ступени — остальные джазовые аккорды' },
 };
 
 export const QUALITY_TEXT = {
   maj:      { title: 'Мажорное трезвучие', desc: 'Основа мажора: большая терция и чистая квинта. Светлое, устойчивое звучание — точка опоры тональности.' },
   min:      { title: 'Минорное трезвучие', desc: 'Малая терция вместо большой даёт мягкое, сумрачное звучание — основа минорных тональностей.' },
   dim:      { title: 'Уменьшенное трезвучие', desc: 'Две малые терции: неустойчиво и напряжённо, тянет разрешиться в соседний аккорд.' },
+  aug:      { title: 'Увеличенное трезвучие', desc: 'Две большие терции: «плывущее», загадочное звучание без явной тоники.' },
   maj7:     { title: 'Большой мажорный септаккорд', desc: 'К мажорному трезвучию добавляется большая септима: мягко, мечтательно, «джазово», без резкого разрешения.' },
   min7:     { title: 'Малый минорный септаккорд', desc: 'Минорное трезвучие с малой септимой — главный аккорд джазовой субдоминанты и минорных баллад.' },
   dom7:     { title: 'Малый мажорный септаккорд (доминантсептаккорд)', desc: 'Мажорное трезвучие с малой септимой: активное напряжение, которое просит разрешения в тонику.' },
   m7b5:     { title: 'Малый вводный септаккорд (полууменьшенный)', desc: 'Минорное трезвучие с малой септимой и пониженной квинтой; типичная ii ступень в миноре.' },
   dim7:     { title: 'Уменьшенный септаккорд', desc: 'Уменьшенное трезвучие с уменьшённой септимой: максимально неустойчивое, «тревожное» звучание.' },
+  minMaj7:  { title: 'Минорный септаккорд с большой септимой', desc: 'Минорное трезвучие с большой септимой: томительная, кинематографичная краска.' },
+  aug7:     { title: 'Увеличенный септаккорд (7♯5)', desc: 'Доминантсептаккорд с повышенной квинтой: яркое напряжение, часто ведёт в минор.' },
+  dom7b5:   { title: 'Доминантсептаккорд с пониженной квинтой (7♭5)', desc: 'Доминантсептаккорд с уменьшенной квинтой: «ломанная», напряжённая краска; часто ведёт в минор или используется в тритоновой замене.' },
+  dom7b9:   { title: 'Доминантсептаккорд с пониженной ноной (7♭9)', desc: 'Доминантсептаккорд с малой ноной: тягучее, восточное напряжение — классическая доминанта в минор.' },
+  dom7s9:   { title: 'Доминантсептаккорд с повышенной ноной (7♯9)', desc: 'Доминантсептаккорд с увеличенной ноной: «грязная», блюзовая и фанковая краска (аккорд Хендрикса).' },
+  dom7s11:  { title: 'Доминантсептаккорд с повышенной ундецимой (7♯11)', desc: 'Доминантсептаккорд с лидийской ундецимой: яркий, воздушный джазовый звук — любимая альтерация доминанты.' },
   maj9:     { title: 'Большой мажорный нонаккорд', desc: 'Maj7 с добавленной ноной (9-й ступенью): воздушно, светло, современно.' },
   min9:     { title: 'Малый минорный нонаккорд', desc: 'Min7 с ноной: густое, меланхоличное звучание — любимая краска соула и джаза.' },
   dom9:     { title: 'Малый мажорный нонаккорд (доминантнонаккорд)', desc: 'Доминантсептаккорд с ноной: плотно, блюзово, яркая доминанта.' },
@@ -399,6 +596,12 @@ export const QUALITY_TEXT = {
   sus2:     { title: 'Аккорд с секундой (sus2)', desc: 'Терция заменена секундой: открытое, прозрачное звучание без мажоро-минорной окраски.' },
   sus4:     { title: 'Аккорд с квартой (sus4)', desc: 'Терция заменена квартой: неустойчиво, вопросительно, разрешается в трезвучие.' },
   dom7sus4: { title: 'Доминантсептаккорд с квартой (7sus4)', desc: 'Sus4 с малой септимой: мягкая доминанта, характерная для соула и фолка.' },
+  maj11:    { title: 'Большой мажорный ундецимаккорд (maj11)', desc: 'Maj7 с ноной и ундецимой: широкое, открытое звучание; квинта и нона в аппликатуре могут опускаться.' },
+  dom11:    { title: 'Доминантундецимаккорд (11)', desc: 'Доминантсептаккорд с ноной и ундецимой: плотная, блюзовая краска; терция и ундецима соседствуют в оболочке.' },
+  min11:    { title: 'Малый минорный ундецимаккорд (m11)', desc: 'Min7 с ноной и ундецимой: мягкая, просторная субдоминанта соула и джаза.' },
+  maj13:    { title: 'Большой мажорный терцдецимаккорд (maj13)', desc: 'Maj7 с ноной, ундецимой и терцдецимой: полный, сияющий аккорд; на гитаре играют оболочку с терцией и 13-й.' },
+  dom13:    { title: 'Доминанттерцдецимаккорд (13)', desc: 'Доминантсептаккорд с 9, 11 и 13 ступенями: густая доминанта для блюза, фанка и джаза.' },
+  min13:    { title: 'Малый минорный терцдецимаккорд (m13)', desc: 'Min7 с ноной, ундецимой и 13-й: бархатистая, тёмная краска современного джаза и соула.' },
 };
 
 // Well-known pieces to hear each quality / basic chord in context.
@@ -407,11 +610,18 @@ export const QUALITY_EXAMPLES = {
   maj:      ['Let It Be — The Beatles', 'Knockin\' on Heaven\'s Door — Bob Dylan'],
   min:      ['House of the Rising Sun — The Animals', 'Nothing Else Matters — Metallica'],
   dim:      ['Blue Jay Way — The Beatles', 'Till There Was You — The Beatles'],
+  aug:      ['Oh! Darling — The Beatles', 'You Never Give Me Your Money — The Beatles'],
   maj7:     ['Don\'t Know Why — Norah Jones', 'Just the Two of Us — Bill Withers'],
   min7:     ['So What — Miles Davis', 'Oye Como Va — Santana'],
   dom7:     ['Sweet Home Chicago — blues standard', 'Hound Dog — Elvis Presley'],
   m7b5:     ['Blue Bossa — Kenny Dorham', 'Autumn Leaves — jazz standard'],
   dim7:     ['The Entertainer — Scott Joplin', 'Blue Drag — Django Reinhardt'],
+  minMaj7:  ['Pink Panther Theme — Henry Mancini', 'Solitude — Duke Ellington'],
+  aug7:     ['Purple Haze — Jimi Hendrix', 'Honey Pie — The Beatles'],
+  dom7b5:   ['Blue Monk — Thelonious Monk', 'Take the A Train — Duke Ellington'],
+  dom7b9:   ['Summertime — George Gershwin', 'Blue Bossa — Kenny Dorham'],
+  dom7s9:   ['Purple Haze — Jimi Hendrix', 'Crosstown Traffic — Jimi Hendrix'],
+  dom7s11:  ['So What — Miles Davis', 'Englishman in New York — Sting'],
   maj9:     ['Maiden Voyage — Herbie Hancock', 'You Are the Sunshine of My Life — Stevie Wonder'],
   min9:     ['So What — Miles Davis', 'Superstition — Stevie Wonder'],
   dom9:     ['Signed, Sealed, Delivered — Stevie Wonder', 'Hallelujah I Love Her So — Ray Charles'],
@@ -421,6 +631,12 @@ export const QUALITY_EXAMPLES = {
   sus2:     ['Under the Bridge — Red Hot Chili Peppers', 'Message in a Bottle — The Police'],
   sus4:     ['Pinball Wizard — The Who', 'A Hard Day\'s Night — The Beatles'],
   dom7sus4: ['Oye Como Va — Santana', 'You Can\'t Hurry Love — The Supremes'],
+  maj11:    ['So What — Miles Davis', 'Maiden Voyage — Herbie Hancock'],
+  dom11:    ['Cantaloupe Island — Herbie Hancock', 'Watermelon Man — Herbie Hancock'],
+  min11:    ['Footprints — Wayne Shorter', 'Chameleon — Herbie Hancock'],
+  maj13:    ['Misty — Erroll Garner', 'Just the Two of Us — Bill Withers'],
+  dom13:    ['Superstition — Stevie Wonder', 'The Chicken — Jaco Pastorius'],
+  min13:    ['Take Five — The Dave Brubeck Quartet', 'A Remark You Made — Weather Report'],
 };
 
 export const BASIC_EXAMPLES = {

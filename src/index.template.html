@@ -87,13 +87,17 @@
       <button class="cp-ext-toggle" id="cp-ext-toggle" type="button" aria-pressed="false" aria-controls="cp-ext" title="Конструктор аккордов" data-i18n-title="chords.extTitle"><span class="cp-ext-dot" aria-hidden="true"></span><span class="cp-ext-lbl" data-i18n="chords.ext">Расширенные</span></button>
     </div>
     <div class="cp-ext" id="cp-ext" hidden>
-      <div class="cp-row">
-        <span class="cp-row-label" data-i18n="chords.tonic">Тоника</span>
+      <div class="cp-filter">
+        <span class="cp-filter-label" data-i18n="chords.tonic">Тоника</span>
         <div class="cp-tonics" id="cp-tonics" role="tablist" aria-label="Тоника аккорда" data-i18n-aria="chords.builderAria"></div>
       </div>
-      <div class="cp-row">
-        <span class="cp-row-label" data-i18n="chords.direction">Направление</span>
-        <div class="cp-types" id="cp-types" role="tablist" aria-label="Направление построения аккорда" data-i18n-aria="chords.typeAria"></div>
+      <div class="cp-filter">
+        <span class="cp-filter-label" data-i18n="chords.category">Категория</span>
+        <div class="cp-types" id="cp-categories" role="tablist" aria-label="Категория аккорда" data-i18n-aria="chords.categoryAria"></div>
+      </div>
+      <div class="cp-filter">
+        <span class="cp-filter-label" data-i18n="chords.function">Функция</span>
+        <div class="cp-types" id="cp-functions" role="tablist" aria-label="Функция аккорда" data-i18n-aria="chords.functionAria"></div>
       </div>
       <div class="cp-chips cp-chips-ext" id="cp-ext-chips" role="tablist" aria-label="Выбрать аккорд" data-i18n-aria="chords.selectAria"></div>
     </div>
@@ -162,6 +166,8 @@
       <span data-i18n="loader.subtitle">собираем инструмент</span>
     </div>
   </div>
+
+  <div class="app-version" id="app-version" aria-label="Версия инструмента"></div>
 </div>
 <script>
 /*JS*/

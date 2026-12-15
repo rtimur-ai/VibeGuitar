@@ -1,4 +1,4 @@
-import { parseChordId, generatedChord } from './chordgen.js';
+import { parseChordId, generatedChord, generatedVoicings } from './chordgen.js';
 
 // Chord library for standard tuning (E A D G B E, low E = string 0).
 // frets[i]: fret for string i; 0 = open, -1 = muted.
@@ -134,9 +134,39 @@ export const SONGS = [
   },
 ];
 
+const basicVoicingCache = new Map();
+function basicVoicingMeta(frets) {
+  const fretted = frets.filter((f) => f > 0);
+  const minFret = fretted.length ? Math.min(...fretted) : 0;
+  const maxFret = fretted.length ? Math.max(...fretted) : 0;
+  const open = frets.some((f) => f === 0);
+  return { open, kind: open ? 'open' : 'closed', minFret, maxFret };
+}
+function withBasicVoicings(basic) {
+  if (basicVoicingCache.has(basic.id)) return basicVoicingCache.get(basic.id);
+  const parsed = parseChordId(basic.id);
+  const closed = parsed
+    ? generatedVoicings(parsed.rootId, parsed.qualityId).filter((v) => !v.open)
+    : [];
+  const own = {
+    frets: basic.frets.slice(),
+    fingers: basic.fingers ? basic.fingers.slice() : [],
+    barre: basic.barre || 0,
+    barreSpan: basic.barreSpan || null,
+    ...basicVoicingMeta(basic.frets),
+  };
+  const voicings = [own];
+  const open = own.open ? null : (parsed ? generatedVoicings(parsed.rootId, parsed.qualityId).find((v) => v.open) : null);
+  if (open) voicings.push(open);
+  for (const v of closed) voicings.push(v);
+  const decorated = { ...basic, voicings, openAvailable: own.open || !!open };
+  basicVoicingCache.set(basic.id, decorated);
+  return decorated;
+}
+
 export function getChord(id) {
   const basic = CHORDS.find((c) => c.id === id);
-  if (basic) return basic;
+  if (basic) return withBasicVoicings(basic);
   const parsed = parseChordId(id);
   if (!parsed) return null;
   const gen = generatedChord(parsed.rootId, parsed.qualityId);
