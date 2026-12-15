@@ -561,3 +561,61 @@ body.chords-open .dock { bottom: 18px; }
 /* Hits & strum feedback */
 .cp-chip.hit { border-color: rgba(226,176,106,0.95); color: #fff2dd; background: rgba(120, 82, 36, 0.75); transform: scale(1.04); }
 .pill-btn.strummed { border-color: rgba(226,176,106,0.8); color: var(--accent); background: rgba(60, 43, 24, 0.7); transform: scale(0.96); }
+
+
+/* ---------- Language switch ---------- */
+.lang-switch {
+  display: inline-flex; align-items: center; gap: 2px;
+  height: 38px; padding: 3px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--glass);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.lang-btn {
+  height: 30px; min-width: 34px; padding: 0 9px; border-radius: 999px;
+  font-size: 10.5px; letter-spacing: 0.08em; font-weight: 600; color: var(--muted);
+  transition: color .2s, background .2s, border-color .2s;
+  border: 1px solid transparent;
+}
+.lang-btn:hover { color: var(--ink); background: rgba(244, 234, 217, 0.07); }
+.lang-btn.active { color: var(--accent); background: rgba(60, 43, 24, 0.62); border-color: rgba(226,176,106,0.55); }
+
+/* ---------- Fret-play panel ---------- */
+.frets-panel {
+  position: absolute; z-index: 14; top: 96px; left: 34px;
+  width: 340px; max-width: calc(100vw - 68px);
+  padding: 20px 22px 14px; border-radius: 20px;
+  border: 1px solid var(--line);
+  background: linear-gradient(155deg, rgba(31, 25, 19, 0.9), rgba(15, 12, 9, 0.9));
+  backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 30px 80px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.05);
+  opacity: 0; transform: translateY(-10px) scale(0.985); pointer-events: none;
+  transition: opacity .3s ease, transform .4s cubic-bezier(.2,.8,.2,1);
+}
+.frets-panel.open { opacity: 1; transform: none; pointer-events: auto; }
+.frets-panel .cp-head h2 { font-size: 30px; }
+.fp-readout {
+  margin: 8px 0 6px; font-family: var(--serif); font-size: 20px; color: var(--accent);
+  letter-spacing: 0.01em; min-height: 26px;
+}
+.fp-hint { margin: 0 0 10px; font-size: 12px; line-height: 1.55; color: #d8cab8; }
+.fp-tip { text-align: left; }
+body.frets-open .panel { opacity: 0; transform: translateY(10px); pointer-events: none; }
+body.frets-open .views { opacity: 0.25; pointer-events: none; }
+body.frets-open .dock { bottom: 18px; }
+@media (max-width: 860px) {
+  .frets-panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-width: none; padding: 14px 16px 10px; border-radius: 18px; }
+  body.frets-open .dock { display: none; }
+  body.frets-open .topbar .smash-group { display: none; }
+  body.frets-open .panel { display: none; }
+  .lang-switch { height: 34px; }
+  .lang-btn { height: 26px; min-width: 30px; padding: 0 7px; }
+}
+@media (max-height: 520px) and (max-width: 1000px) {
+  .frets-panel { top: 46px; bottom: auto; left: 10px; right: auto; width: 240px; padding: 8px 12px 8px; border-radius: 14px; }
+  .frets-panel .cp-head h2 { font-size: 20px; }
+  .fp-readout { font-size: 15px; min-height: 18px; margin: 2px 0 4px; }
+  .fp-hint { font-size: 10px; line-height: 1.35; margin-bottom: 4px; }
+  .frets-panel .cp-hint { display: none; }
+  .lang-switch { height: 32px; padding: 2px; }
+  .lang-btn { height: 26px; min-width: 28px; padding: 0 6px; font-size: 9.5px; }
+}

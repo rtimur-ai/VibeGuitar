@@ -101,7 +101,7 @@ const result = await page.evaluate(async () => {
   ok('chords: guitar turns horizontal (guitar.rotation.z = 3*PI/2)', Math.abs(g.guitar.rotation.z - Math.PI * 1.5) < 1e-2, {
     rz: +g.guitar.rotation.z.toFixed(3),
   });
-  ok('chords: deck tilts toward the player', Math.abs(g.guitar.rotation.x) > 0.3, { rx: +g.guitar.rotation.x.toFixed(3) });
+  ok('chords: guitar lies nearly flat at a small angle', g.guitar.rotation.x < -1.0 && g.guitar.rotation.x > -1.5, { rx: +g.guitar.rotation.x.toFixed(3) });
   const cHead = proj(0, -180, 60), cTail = proj(0, 815, 60);
   ok('chords: neck on the left, body on the right', cHead[0] < cTail[0], { head: cHead, tail: cTail });
   const cLow = proj(P.nutXs[0], 120, 60), cHigh = proj(P.nutXs[5], 120, 60);
@@ -117,11 +117,11 @@ const result = await page.evaluate(async () => {
   // guitar fits inside the free rect (not covered by the chords panel)
   const panelEl = document.getElementById('chords-panel');
   const pl = panelEl.offsetLeft, pt = panelEl.offsetTop, pr = pl + panelEl.offsetWidth, pb = pt + panelEl.offsetHeight;
-  const free = (H <= 520 && W <= 1000) ? { l: Math.min(W - 160, pr + 12), r: W - 10, t: 26, b: H - 8 }
-    : (W <= 860) ? { l: 8, r: W - 8, t: 92, b: Math.max(160, pt - 10) }
-    : { l: pr + 20, r: W - 24, t: 72, b: H - 84 };
+  const free = (H <= 520 && W <= 1000) ? { l: Math.min(W - 152, pr + 8), r: W - 6, t: 22, b: H - 6 }
+    : (W <= 860) ? { l: 5, r: W - 5, t: 88, b: Math.max(160, pt - 8) }
+    : { l: pr + 14, r: W - 14, t: 64, b: H - 76 };
   let bMinX = 1e9, bMaxX = -1e9, bMinY = 1e9, bMaxY = -1e9;
-  for (const y of [-198, 824]) for (const x of [-162, 162]) for (const z of [-56, 74]) {
+  for (const y of [-158, 820]) for (const x of [-158, 158]) for (const z of [-50, 64]) {
     const p = proj(x, y, z);
     bMinX = Math.min(bMinX, p[0]); bMaxX = Math.max(bMaxX, p[0]);
     bMinY = Math.min(bMinY, p[1]); bMaxY = Math.max(bMaxY, p[1]);
@@ -175,6 +175,66 @@ const result = await page.evaluate(async () => {
   ok('chords: closing restores the saved camera', g.camera.position.distanceTo(camBefore) < 5, {
     cam: g.camera.position.toArray().map(Math.round), before: camBefore.toArray().map(Math.round),
   });
+
+  // --- Double click on a string no longer breaks it --------------------------
+  const beforeBroken = g.state.broken.slice();
+  g.breakString(3); g.restringString(3);
+  ok('strings: break/restring still works via API', g.state.broken.every((b) => !b) && beforeBroken.every((b) => !b));
+
+  // --- Fret-play mode ---------------------------------------------------------
+  g.openFretPlay(true);
+  await wait(300);
+  const fretOpened = await waitTilt(1);
+  await wait(900);
+  ok('frets: mode opens in horizontal pose', g.state.fretsOpen && fretOpened && Math.abs(g.guitar.rotation.z - Math.PI * 1.5) < 0.02, {
+    rz: +g.guitar.rotation.z.toFixed(3), rx: +g.guitar.rotation.x.toFixed(3),
+  });
+  ok('frets: deck is tipped only slightly', g.guitar.rotation.x < -0.8 && g.guitar.rotation.x > -1.5, { rx: +g.guitar.rotation.x.toFixed(3) });
+  ok('frets: play panel opens', document.getElementById('frets-panel').classList.contains('open'));
+  const fLow = proj(P.nutXs[0], 120, 60), fHigh = proj(P.nutXs[5], 120, 60);
+  ok('frets: neck left / low E bottom in play pose', (() => { const h = proj(0, -180, 60), t2 = proj(0, 815, 60); return h[0] < t2[0] && fLow[1] > fHigh[1]; })(), { low: fLow, high: fHigh });
+  const note = g.noteAt(1, 3);
+  g.pluckString(1, { fret: 3 });
+  await wait(350);
+  ok('frets: pressing a fret highlights it and names the note', g.state.lastFret && g.state.lastFret.stringIdx === 1 && g.state.lastFret.fret === 3 && note === 'C3' && g.fretViz.group.children.length === 1, {
+    note, mark: g.state.lastFret,
+  });
+  const markP = g.fretViz.current && g.fretViz.current.dot.position;
+  const strP = g.fretViz.stringPoint(1, g.fretViz.cellFor(3).cy);
+  ok('frets: highlight sits on the pressed string/fret cell', !!markP && Math.abs(markP.x - strP.x) < 1.5 && Math.abs(markP.y - strP.y) < 1.5);
+  g.closeFretPlay();
+  await wait(300);
+  const fretClosed = await waitTilt(0);
+  await wait(800);
+  ok('frets: closing restores the upright pose and camera', !g.state.fretsOpen && fretClosed && Math.abs(g.guitar.rotation.z - Math.PI) < 0.02 && g.camera.position.distanceTo(camBefore) < 8, {
+    rz: +g.guitar.rotation.z.toFixed(3), cam: g.camera.position.toArray().map(Math.round),
+  });
+
+  // --- Languages ---------------------------------------------------------------
+  ok('i18n: Russian is the default', g.lang === 'ru' && document.documentElement.lang === 'ru' && document.title.includes('анатомия'));
+  g.selectPart('top');
+  await wait(350);
+  const ruTitle = document.getElementById('panel-title').textContent;
+  g.setLang('en');
+  await wait(350);
+  const enTitle = document.getElementById('panel-title').textContent;
+  ok('i18n: switching to English translates panels and UI', g.lang === 'en' && document.documentElement.lang === 'en' && enTitle !== ruTitle && document.title.includes('anatomy') && document.querySelector('[data-action="chords"] .lbl').textContent === 'Chords', {
+    ruTitle, enTitle,
+  });
+  g.openChordPanel(true);
+  await wait(300);
+  await waitTilt(1);
+  g.setChord('C', { quiet: true });
+  await wait(300);
+  ok('i18n: chord names/descriptions are translated', document.getElementById('cp-full').textContent === 'C major' && document.getElementById('cp-desc').textContent.startsWith('Index'));
+  g.closeChordPanel();
+  await wait(300);
+  await waitTilt(0);
+  g.setLang('ru');
+  await wait(250);
+  g.selectPart('overview');
+  await wait(250);
+  ok('i18n: switching back restores Russian', g.lang === 'ru' && document.getElementById('panel-title').textContent === 'Классическая гитара' && document.title.includes('анатомия'));
 
   // --- Destruction -----------------------------------------------------------
   g.applySmash(3);

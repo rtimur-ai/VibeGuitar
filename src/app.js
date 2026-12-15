@@ -7,7 +7,33 @@ import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
 import { CHORDS, SONGS, getChord, chordSVG } from './chords.js';
 import { createChordViz } from './chordviz.js';
-import { applyBasePose, chordPoseAt } from './handed.js';
+import { applyBasePose, chordPoseAt, CHORD_POSE, FRET_POSE } from './handed.js';
+import { createFretViz } from './fretviz.js';
+import ru from './locales/ru.js';
+import en from './locales/en.js';
+
+const LOCALES = { ru, en };
+let lang = 'ru';
+const uiLocale = () => LOCALES[lang].ui;
+function t(key, vars) {
+  let str = uiLocale()[key];
+  if (str == null) str = LOCALES.ru.ui[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) str = str.replaceAll(`{${k}}`, String(v));
+  return str;
+}
+function locParts(id) {
+  const l = LOCALES[lang].parts[id];
+  return l || PARTS[id] || PARTS.overview;
+}
+function locChord(chord) {
+  if (!chord) return null;
+  const l = LOCALES[lang].chords[chord.id];
+  return l ? { ...chord, ...l } : chord;
+}
+function locSong(song) {
+  const l = LOCALES[lang].songs[song.id];
+  return l ? { ...song, ...l } : song;
+}
 
 const $ = (sel) => document.querySelector(sel);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -172,6 +198,9 @@ const state = {
   smash: 0,
   chord: null,
   chordsOpen: false,
+  fretsOpen: false,
+  playerPose: 'chords',             // 'chords' | 'frets' → which horizontal pose to use
+  lastFret: null,                   // { stringIdx, fret, note } in fret-play mode
   chordTilt: 0, chordTiltFrom: 0, chordTiltStart: 0, // 0..1 guitar rolled toward the player
 };
 const SNAP_CENTS = 650;             // overstretch threshold at which a string snaps
@@ -259,8 +288,9 @@ for (const h of HOTSPOTS) {
   const el = document.createElement('button');
   el.className = `hotspot side-${h.side}`;
   el.type = 'button';
-  el.setAttribute('aria-label', PARTS[h.id]?.title || h.id);
-  el.innerHTML = `<span class="pulse"></span><span class="tag">${PARTS[h.id]?.title || h.id}</span>`;
+  const hTitle = locParts(h.id)?.title || h.id;
+  el.setAttribute('aria-label', hTitle);
+  el.innerHTML = `<span class="pulse"></span><span class="tag">${hTitle}</span>`;
   el.addEventListener('click', (e) => {
     e.stopPropagation();
     selectPart(h.id);
@@ -292,7 +322,7 @@ function updateHotspots() {
     if (id === 'soundhole' && state.cutT > 0.5) visible = false;
     if (id === 'bridge' && state.cutT > 0.5) visible = false;
     if (destruction.isHotspotHidden(id)) visible = false;
-    if (state.chordsOpen) visible = false;
+    if (state.chordsOpen || state.fretsOpen) visible = false;
     el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
     el.classList.toggle('hidden', !visible);
     el.classList.toggle('active', state.selected === id);
@@ -312,14 +342,14 @@ const panelFacts = $('#panel-facts');
 let order = ['overview', ...HOTSPOTS.map((h) => h.id)];
 
 function renderPanel(id, { animate = true } = {}) {
-  const data = PARTS[id] || PARTS.overview;
+  const data = locParts(id) || locParts('overview');
   const apply = () => {
     panelEyebrow.textContent = data.eyebrow;
     panelTitle.textContent = data.title;
     panelText.textContent = data.text;
     panelFacts.innerHTML = data.facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
     const idx = order.indexOf(id);
-    panelIndex.textContent = id === 'overview' ? 'Гид' : `${String(idx).padStart(2, '0')} / ${String(order.length - 1).padStart(2, '0')}`;
+    panelIndex.textContent = id === 'overview' ? t('panel.guide') : `${String(idx).padStart(2, '0')} / ${String(order.length - 1).padStart(2, '0')}`;
     panel.classList.remove('swap');
   };
   if (!animate) { apply(); return; }
@@ -336,7 +366,7 @@ STRING_AUDIO.forEach((s, i) => {
   b.className = 'str-btn' + (i < 3 ? ' wound' : '');
   b.type = 'button';
   b.dataset.idx = String(i);
-  b.setAttribute('aria-label', `Сыграть струну ${s.label}`);
+  b.setAttribute('aria-label', t('dock.stringAria', { label: s.label }));
   b.innerHTML = `<span class="line"></span><b>${s.label}</b><small>${s.octave}</small>`;
   b.addEventListener('click', () => {
     if (state.broken[i]) { restringString(i); return; }
@@ -353,8 +383,8 @@ strSlots.forEach((slot, i) => {
   const x = document.createElement('button');
   x.type = 'button';
   x.className = 'str-snap';
-  x.title = 'Оборвать струну';
-  x.setAttribute('aria-label', `Оборвать струну ${STRING_AUDIO[i].label}`);
+  x.title = t('dock.snapTitle');
+  x.setAttribute('aria-label', t('dock.snapAria', { label: STRING_AUDIO[i].label }));
   x.innerHTML = '×';
   x.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -402,6 +432,10 @@ function pluckString(i, { fret = 0, velocity = 0.9 } = {}) {
     if (cf < 0) return;
     fret = cf;
   }
+  if (state.fretsOpen) {
+    const f = clamp(fret, 0, 19);
+    showFretMark(i, f);
+  }
   audio.pluck(i, { fret, velocity, cents: state.tuningCents[i] });
   vibrAmp[i] = Math.min(1.2, vibrAmp[i] + 1);
   vibrations[i] = 1;
@@ -429,7 +463,7 @@ function breakString(i, { silent = false } = {}) {
   if (dg) { dg.nut.visible = true; dg.saddle.visible = true; dangleT[i] = 0.0001; }
   strSlots[i].classList.add('broken');
   strBtns[i].classList.remove('off');
-  if (!silent) { audio.snap(i); toast(`Струна ${STRING_AUDIO[i].label} оборвана`); }
+  if (!silent) { audio.snap(i); toast(t('toast.broken', { label: STRING_AUDIO[i].label })); }
   if (typeof chordViz !== 'undefined') chordViz.setBroken(state.broken);
   if (state.selected === 'strings' || state.selected === 'tuners') updateTunerCentsReadout();
 }
@@ -448,7 +482,7 @@ function restringString(i) {
   if (dg) { dg.nut.visible = false; dg.saddle.visible = false; }
   dangleT[i] = 0;
   strSlots[i].classList.remove('broken');
-  toast(`Новая струна ${STRING_AUDIO[i].label} натянута`);
+  toast(t('toast.restrung', { label: STRING_AUDIO[i].label }));
   if (typeof chordViz !== 'undefined') chordViz.setBroken(state.broken);
   pluckString(i, { velocity: 0.7 });
   if (state.selected === 'strings' || state.selected === 'tuners') updateTunerCentsReadout();
@@ -669,7 +703,6 @@ function toNDC(e) {
 }
 
 let downInfo = null;
-let lastPluck = { idx: -1, t: 0 };
 
 function pickAt(e) {
   toNDC(e);
@@ -750,6 +783,25 @@ window.addEventListener('pointerup', (e) => {
   downInfo = null;
   if (Math.hypot(dx, dy) > 7 || dt > 450) return; // it was a drag
   const hits = pickAt(e);
+  if (state.fretsOpen) {
+    const fretHit = hits.find((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard');
+    if (fretHit) {
+      guitar.updateMatrixWorld(true);
+      _invGuitar.copy(guitar.matrixWorld).invert();
+      const local = fretHit.point.clone().applyMatrix4(_invGuitar);
+      const fret = fretFromY(local.y);
+      const tY = clamp(local.y / DIM.saddleY, 0, 1);
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < 6; i++) {
+        const xi = P.nutXs[i] + (P.saddleXs[i] - P.nutXs[i]) * tY;
+        const dd = Math.abs(local.x - xi);
+        if (dd < bestD) { bestD = dd; best = i; }
+      }
+      pluckString(best, { fret, velocity: 0.9 });
+      pulseBody(0.35);
+      return;
+    }
+  }
   // Prefer string hit proxies if present near cursor
   const stringHit = hits.find((h) => h.object.userData.isStringHit);
   if (stringHit) {
@@ -759,13 +811,6 @@ window.addEventListener('pointerup', (e) => {
       restringString(idx);
       return;
     }
-    if (lastPluck.idx === idx && now - lastPluck.t < 450) {
-      // double click on a string snaps it
-      breakString(idx);
-      lastPluck = { idx: -1, t: 0 };
-      return;
-    }
-    lastPluck = { idx, t: now };
     guitar.updateMatrixWorld(true);
     _invGuitar.copy(guitar.matrixWorld).invert();
     const local = stringHit.point.clone().applyMatrix4(_invGuitar);
@@ -786,8 +831,10 @@ window.addEventListener('pointerup', (e) => {
 });
 
 function fretFromY(localY) {
-  if (localY <= 0) return 0;
-  const n = Math.floor(12 * Math.log2(DIM.scale / Math.max(1, DIM.scale - localY)));
+  if (localY <= 1) return 0;
+  // The continuous fret number grows from 0 at the nut to 19 at the last fret;
+  // the region between wires k-1 and k belongs to fret k, hence ceil.
+  const n = Math.ceil(12 * Math.log2(DIM.scale / Math.max(1, DIM.scale - localY)));
   return clamp(n, 0, 19);
 }
 
@@ -796,8 +843,9 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const hits = pickAt(e);
   const hoverString = hits.some((h) => h.object.userData.isStringHit && !state.broken[h.object.userData.stringIndex]);
   const hoverTuner = hits.some((h) => h.object.userData.tunerString !== undefined);
+  const hoverFret = state.fretsOpen && hits.some((h) => h.object.userData.isStringHit || meshToId.get(h.object) === 'fretboard');
   const hoverPart = !state.destroyed && hits.some((h) => meshToId.has(h.object) && meshToId.get(h.object) !== 'string');
-  stage.classList.toggle('is-pointing', hoverString || hoverPart || hoverTuner);
+  stage.classList.toggle('is-pointing', hoverString || hoverPart || hoverTuner || hoverFret);
   stage.classList.toggle('is-tuner', hoverTuner);
 });
 
@@ -810,6 +858,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
   if (e.code === 'KeyL' && e.shiftKey) return;
   if (e.key === 'Escape') {
+    if (state.fretsOpen) { closeFretPlay(); return; }
     if (state.chordsOpen) { closeChordPanel(); return; }
     if (state.cutaway) toggleCutaway(false);
     else selectPart('overview');
@@ -832,6 +881,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key.toLowerCase() === 'c') { toggleCutaway(); return; }
+  if (e.key.toLowerCase() === 't') { toggleFretPlay(); return; }
   if (e.key.toLowerCase() === 'r') { setAutoRotate(!state.autoRotate); return; }
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     const list = order;
@@ -860,9 +910,9 @@ function onResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   layoutDock();
-  if (state.chordsOpen && state.chordAutoFrame) {
+  if ((state.chordsOpen || state.fretsOpen) && state.chordAutoFrame) {
     requestAnimationFrame(() => {
-      if (!state.chordsOpen || !state.chordAutoFrame) return;
+      if ((!state.chordsOpen && !state.fretsOpen) || !state.chordAutoFrame) return;
       const v = computeChordView();
       setCamera(v.pos, v.target, { dur: 0.4, noOffset: true });
     });
@@ -901,7 +951,7 @@ CHORDS.forEach((c) => {
   b.dataset.chord = c.id;
   b.setAttribute('role', 'tab');
   b.innerHTML = `<span>${c.name}</span><kbd>${c.keyLabel}</kbd>`;
-  b.title = `${c.title} — клавиша ${c.keyLabel}`;
+  b.title = `${locChord(c).title} — ${c.keyLabel}`;
   b.addEventListener('click', () => {
     audio.ensure?.();
     setChord(c.id, { strum: true });
@@ -915,8 +965,9 @@ SONGS.forEach((song) => {
   b.type = 'button';
   b.className = 'cp-song';
   b.dataset.song = song.id;
-  b.innerHTML = `<span>▶</span><span>${song.title}</span><small>${song.subtitle}</small>`;
-  b.title = `Проиграть: ${song.title} (${song.subtitle})`;
+  const ls = locSong(song);
+  b.innerHTML = `<span>▶</span><span>${ls.title}</span><small>${ls.subtitle}</small>`;
+  b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
   b.addEventListener('click', () => {
     audio.ensure?.();
     toggleSong(song);
@@ -980,11 +1031,12 @@ function syncChordUI() {
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
   if (chord) {
+    const lc = locChord(chord);
     cpName.textContent = chord.name;
-    cpFull.textContent = chord.title;
-    cpDiagram.innerHTML = chordSVG(chord);
-    cpDesc.textContent = chord.desc;
-    cpFacts.innerHTML = chord.facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+    cpFull.textContent = lc.title;
+    cpDiagram.innerHTML = chordSVG(chord).replace('aria-label="Аппликатура', `aria-label="${t('chords.diagramAria', { name: chord.name })}`);
+    cpDesc.textContent = lc.desc;
+    cpFacts.innerHTML = lc.facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
   } else {
     cpName.textContent = '';
     cpFull.textContent = '';
@@ -995,21 +1047,27 @@ function syncChordUI() {
 }
 
 function setChord(id, { strum = false, up = false, quiet = false } = {}) {
+  if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
   if (!state.chordsOpen) openChordPanel(true);
   const chord = id ? getChord(id) : null;
   state.chord = chord;
   chordViz.setChord(chord, state.broken);
   syncChordUI();
   if (chord && strum) strumChord(chord, { up });
-  if (chord && !quiet) toast(`${chord.title} · ${chord.grade || `пальцы ${chord.fingers.filter((f) => f > 0).length}`}`);
+  if (chord && !quiet) {
+    const lc = locChord(chord);
+    toast(`${lc.title} · ${chord.grade || t('chords.fingers', { n: chord.fingers.filter((f) => f > 0).length })}`);
+  }
   return chord;
 }
 
 function openChordPanel(focusView = true) {
   if (state.destroyed) {
-    toast('Гитара сломана — сначала соберите её заново');
+    toast(t('toast.destroyed'));
     return;
   }
+  if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
+  state.playerPose = 'chords';
   state.chordsOpen = true;
   document.body.classList.add('chords-open');
   chordsPanel.classList.add('open');
@@ -1036,8 +1094,11 @@ function openChordPanel(focusView = true) {
 
 // In chords mode the guitar turns on its pivot and tips its top toward the
 // camera so it reads like an instrument in the player's hands.
+function activePlayerPose() {
+  return state.playerPose === 'frets' ? FRET_POSE : CHORD_POSE;
+}
 function applyChordPose(t) {
-  const p = chordPoseAt(t);
+  const p = chordPoseAt(t, activePlayerPose());
   guitar.rotation.z = p.rz;
   guitar.rotation.x = p.rx;
   guitar.position.set(p.px, p.py, p.pz);
@@ -1050,40 +1111,43 @@ function setChordTilt(v) {
 let savedCam = null;
 let savedMaxDist = 0;
 
-// Free screen area not covered by the chords panel / dock, in CSS pixels.
-function getChordFreeRect() {
+// Free screen area not covered by a side panel / dock, in CSS pixels.
+function getPanelFreeRect(panelEl) {
   const W = window.innerWidth, H = window.innerHeight;
-  const pl = chordsPanel.offsetLeft, pt = chordsPanel.offsetTop;
-  const pr = pl + chordsPanel.offsetWidth, pb = pt + chordsPanel.offsetHeight;
-  if (H <= 520 && W <= 1000) return { l: Math.min(W - 160, pr + 12), r: W - 10, t: 26, b: H - 8 };
-  if (W <= 860) return { l: 8, r: W - 8, t: 92, b: Math.max(160, pt - 10) };
-  return { l: pr + 20, r: W - 24, t: 72, b: H - 84 };
+  const pl = panelEl.offsetLeft, pt = panelEl.offsetTop;
+  const pr = pl + panelEl.offsetWidth;
+  if (H <= 520 && W <= 1000) return { l: Math.min(W - 152, pr + 8), r: W - 6, t: 22, b: H - 6 };
+  if (W <= 860) return { l: 5, r: W - 5, t: 88, b: Math.max(160, pt - 8) };
+  return { l: pr + 14, r: W - 14, t: 64, b: H - 76 };
+}
+function getChordFreeRect() {
+  return getPanelFreeRect(chordsPanel);
 }
 
 // Frames the tilted guitar inside the free screen rect. Camera orientation is
 // fixed, so each corner gives a linear constraint on the camera offset for a
 // given distance; the smallest feasible distance is found by bisection.
-function computeChordView() {
+function computeChordView(poseOverride, freeOverride) {
   const W = window.innerWidth, H = window.innerHeight;
-  const free = getChordFreeRect();
+  const free = freeOverride || (poseOverride ? getFretFreeRect() : getChordFreeRect());
   const nx0 = (free.l / W) * 2 - 1, nx1 = (free.r / W) * 2 - 1;
   const nyTop = 1 - (free.t / H) * 2, nyBot = 1 - (free.b / H) * 2;
 
-  const pose = chordPoseAt(1);
+  const pose = chordPoseAt(1, poseOverride || CHORD_POSE);
   const dummy = new THREE.Object3D();
   dummy.rotation.set(pose.rx, 0, pose.rz);
   dummy.position.set(pose.px, pose.py, pose.pz);
   dummy.updateMatrixWorld(true);
   const corners = [];
-  for (const x of [-162, 162]) for (const y of [-198, 824]) for (const z of [-56, 74]) {
+  for (const x of [-158, 158]) for (const y of [-158, 820]) for (const z of [-50, 64]) {
     corners.push(new THREE.Vector3(x, y, z).applyMatrix4(dummy.matrixWorld));
   }
   const center = new THREE.Vector3();
   for (const c of corners) center.add(c);
   center.multiplyScalar(1 / corners.length);
 
-  // Fixed "over the player's shoulder" view direction.
-  const fwd = new THREE.Vector3(-0.08, -0.60, -0.79).normalize();
+  // Fixed "looking down at the guitar lying in front of you" view direction.
+  const fwd = new THREE.Vector3(-0.04, -0.74, -0.67).normalize();
   const worldUp = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(fwd, worldUp).normalize();
   const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
@@ -1112,7 +1176,7 @@ function computeChordView() {
     const mid = (lo + hi) / 2;
     if (boundsAt(mid).ok) hi = mid; else lo = mid;
   }
-  const dist = hi * 1.02;
+  const dist = hi * 1.0;
   const b = boundsAt(dist);
   const tx = (b.txLow + b.txHigh) / 2;
   const ty = (b.tyLow + b.tyHigh) / 2;
@@ -1120,17 +1184,19 @@ function computeChordView() {
   return { pos: target.clone().addScaledVector(fwd, -dist), target };
 }
 
-function closeChordPanel({ restoreCamera = true } = {}) {
+function closeChordPanel({ restoreCamera = true, skipPose = false } = {}) {
   if (!state.chordsOpen) return;
   state.chordsOpen = false;
   state.chordAutoFrame = false;
-  setChordTilt(0);
+  if (!skipPose) setChordTilt(0);
   stopSong();
   state.chord = null;
-  if (savedMaxDist) { controls.maxDistance = savedMaxDist; savedMaxDist = 0; }
-  if (savedCam) {
-    if (restoreCamera) setCamera(savedCam.pos.clone(), savedCam.target.clone(), { dur: 1.0, noOffset: true });
-    savedCam = null;
+  if (!skipPose) {
+    if (savedMaxDist) { controls.maxDistance = savedMaxDist; savedMaxDist = 0; }
+    if (savedCam) {
+      if (restoreCamera) setCamera(savedCam.pos.clone(), savedCam.target.clone(), { dur: 1.0, noOffset: true });
+      savedCam = null;
+    }
   }
   chordViz.clear();
   clearStrumTimers();
@@ -1157,7 +1223,7 @@ function stopSong() {
 function toggleSong(song) {
   if (songRun && songRun.song.id === song.id) { stopSong(); return; }
   stopSong();
-  if (state.destroyed) { toast('Гитара сломана — сначала соберите её заново'); return; }
+  if (state.destroyed) { toast(t('toast.destroyed')); return; }
   if (!state.chordsOpen) openChordPanel(true);
   if (state.cutaway) toggleCutaway(false);
   songRun = { song, idx: 0, timer: 0 };
@@ -1191,6 +1257,140 @@ cpStrBtn?.addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Fret-play mode: horizontal pose, click any fret/string, highlight it
+// ---------------------------------------------------------------------------
+const fretViz = createFretViz({ guitar, D, P });
+const fretsPanel = $('#frets-panel');
+const fpReadout = $('#fp-readout');
+const fretsToggleBtn = document.querySelector('[data-action="frets"]');
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const OPEN_MIDI = [40, 45, 50, 55, 59, 64]; // low E2, A2, D3, G3, B3, E4
+function noteAt(stringIdx, fret) {
+  const midi = OPEN_MIDI[stringIdx] + fret;
+  return NOTE_NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
+}
+function showFretMark(stringIdx, fret) {
+  const note = noteAt(stringIdx, fret);
+  state.lastFret = { stringIdx, fret, note };
+  fretViz.setMark(stringIdx, fret, note);
+  if (fpReadout) {
+    const fretTxt = fret === 0 ? t('frets.open') : t('frets.fret', { n: fret });
+    fpReadout.textContent = t('frets.note', { string: STRING_AUDIO[stringIdx].label, fret: fretTxt, note });
+  }
+}
+
+function getFretFreeRect() {
+  return getPanelFreeRect(fretsPanel);
+}
+function computeFretView() {
+  return computeChordView(FRET_POSE, getFretFreeRect());
+}
+
+function openFretPlay(focusView = true) {
+  if (state.destroyed) { toast(t('toast.destroyed')); return; }
+  stopSong();
+  if (state.chordsOpen) closeChordPanel({ restoreCamera: false, skipPose: true });
+  state.fretsOpen = true;
+  state.playerPose = 'frets';
+  state.lastFret = null;
+  document.body.classList.add('frets-open');
+  fretsPanel.classList.add('open');
+  fretsPanel.setAttribute('aria-hidden', 'false');
+  if (fretsToggleBtn) fretsToggleBtn.setAttribute('aria-pressed', 'true');
+  if (fpReadout) fpReadout.textContent = t('frets.empty');
+  fretViz.clear();
+  setChordTilt(1);
+  state.chordAutoFrame = !!focusView;
+  if (focusView) {
+    if (state.cutaway) toggleCutaway(false);
+    if (!state.autoRotateTouched) setAutoRotate(false);
+    if (!savedCam) savedCam = { pos: camera.position.clone(), target: controls.target.clone() };
+    if (!savedMaxDist) { savedMaxDist = controls.maxDistance; controls.maxDistance = 9000; }
+    const v = computeFretView();
+    setCamera(v.pos, v.target, { dur: 1.05, noOffset: true });
+  }
+}
+function closeFretPlay({ restoreCamera = true, skipPose = false } = {}) {
+  if (!state.fretsOpen) return;
+  state.fretsOpen = false;
+  state.chordAutoFrame = false;
+  fretViz.clear();
+  state.lastFret = null;
+  if (!skipPose) {
+    setChordTilt(0);
+    if (savedMaxDist) { controls.maxDistance = savedMaxDist; savedMaxDist = 0; }
+    if (savedCam) {
+      if (restoreCamera) setCamera(savedCam.pos.clone(), savedCam.target.clone(), { dur: 1.0, noOffset: true });
+      savedCam = null;
+    }
+  }
+  document.body.classList.remove('frets-open');
+  fretsPanel.classList.remove('open');
+  fretsPanel.setAttribute('aria-hidden', 'true');
+  if (fretsToggleBtn) fretsToggleBtn.setAttribute('aria-pressed', 'false');
+}
+function toggleFretPlay() {
+  audio.ensure?.();
+  if (state.fretsOpen) closeFretPlay();
+  else openFretPlay(true);
+}
+if (fretsToggleBtn) fretsToggleBtn.addEventListener('click', () => toggleFretPlay());
+$('#fp-close')?.addEventListener('click', () => closeFretPlay());
+
+// ---------------------------------------------------------------------------
+// Language switch (RU default, EN)
+// ---------------------------------------------------------------------------
+const langButtons = [...document.querySelectorAll('.lang-btn')];
+function setLang(code) {
+  if (!LOCALES[code]) return;
+  lang = code;
+  document.documentElement.lang = code;
+  document.title = t('meta.title');
+  const desc = document.querySelector('meta[name="description"]');
+  if (desc) desc.setAttribute('content', t('meta.desc'));
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+  document.querySelectorAll('[data-action]').forEach((el) => {
+    const map = {
+      rotate: 'actions.rotateTitle', cutaway: 'actions.cutawayTitle',
+      chords: 'actions.chordsTitle', frets: 'actions.fretsTitle',
+    };
+    if (map[el.dataset.action]) el.title = t(map[el.dataset.action]);
+  });
+  langButtons.forEach((b) => b.classList.toggle('active', b.dataset.lang === code));
+  // hotspots
+  for (const [id, { el }] of hotspotEls) {
+    const title = locParts(id)?.title || id;
+    el.setAttribute('aria-label', title);
+    const tag = el.querySelector('.tag');
+    if (tag) tag.textContent = title;
+  }
+  // info panel (re-render in place)
+  renderPanel(state.selected, { animate: false });
+  // chords panel chips/songs/current chord
+  CHORDS.forEach((c) => {
+    const chip = cpChips.querySelector(`.cp-chip[data-chord="${c.id}"]`);
+    if (chip) chip.title = `${locChord(c).title} — ${c.keyLabel}`;
+  });
+  SONGS.forEach((song) => {
+    const b = cpSongsEl.querySelector(`.cp-song[data-song="${song.id}"]`);
+    if (b) {
+      const ls = locSong(song);
+      b.innerHTML = `<span>▶</span><span>${ls.title}</span><small>${ls.subtitle}</small>`;
+      b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
+    }
+  });
+  if (state.chord) syncChordUI();
+  if (state.fretsOpen && state.lastFret) showFretMark(state.lastFret.stringIdx, state.lastFret.fret);
+  else if (fpReadout) fpReadout.textContent = t('frets.empty');
+  if (state.selected === 'strings' || state.selected === 'tuners') updateTunerCentsReadout();
+}
+langButtons.forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+setLang('ru');
+
+// ---------------------------------------------------------------------------
 // Destruction mechanic
 // ---------------------------------------------------------------------------
 let shake = { t: 0, dur: 0, amp: 0 };
@@ -1212,6 +1412,7 @@ const destruction = createDestruction({
       chordViz.clear();
       if (state.chord) { state.chord = null; syncChordUI(); }
       if (state.chordsOpen) closeChordPanel({ restoreCamera: false });
+      if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
       for (let i = 0; i < 6; i++) {
         if (!state.broken[i]) breakString(i, { silent: true });
         const dg = P.stringDangles && P.stringDangles[i];
@@ -1246,7 +1447,7 @@ const destruction = createDestruction({
 renderPanel('overview', { animate: false });
         if (state.autoRotate) setAutoRotate(true);
       }
-      const labels = { 1: 'По деке пошли трещины', 2: 'Дека разбита, подставка сорвана', 3: 'Гитара разнесена в щепки' };
+      const labels = { 1: t('toast.smash1'), 2: t('toast.smash2'), 3: t('toast.smash3') };
       toast(labels[n]);
       syncSmashButtons();
     },
@@ -1332,6 +1533,7 @@ function animate() {
 
   updateStrings(dt, time);
   chordViz.update(dt, time, camera);
+  fretViz.update(dt, time, camera);
   destruction.update(dt);
   updateHotspots();
 
@@ -1365,4 +1567,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, toggleSong, stopSong, CHORDS, SONGS, computeChordView };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, SONGS, computeChordView, computeFretView, setLang, get lang() { return lang; } };

@@ -27,29 +27,37 @@
       </div>
       <div class="brand-text">
         <b>Classica</b>
-        <span>анатомия звука</span>
+        <span data-i18n="brand.subtitle">анатомия звука</span>
       </div>
     </div>
     <div class="top-actions">
       <button class="pill-btn" data-action="rotate" aria-pressed="true" title="Автовращение (R)">
-        <span class="dot"></span><span class="lbl">Вращение</span>
+        <span class="dot"></span><span class="lbl" data-i18n="actions.rotate">Вращение</span>
       </button>
       <button class="pill-btn" data-action="cutaway" aria-pressed="false" title="Снять верхнюю деку (C)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5" opacity=".45"/></svg>
-        <span class="lbl">Разрез</span>
+        <span class="lbl" data-i18n="actions.cutaway">Разрез</span>
       </button>
       <button class="pill-btn" data-action="chords" aria-pressed="false" title="Аккорды и песни (A–L)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/><circle cx="17" cy="17" r="2.2"/><path d="M9.2 7h5.6M7 9.2v5.6M17 9.2v5.6M9.2 17h5.6"/></svg>
-        <span class="lbl">Аккорды</span>
+        <span class="lbl" data-i18n="actions.chords">Аккорды</span>
       </button>
-      <div class="smash-group" role="group" aria-label="Механика разрушения">
-        <span class="smash-label">Разрушить</span>
-        <button class="smash-btn" data-smash="1" title="Пустить трещины по деке">Трещины</button>
-        <button class="smash-btn" data-smash="2" title="Разбить верхнюю деку и сорвать подставку">Разбить</button>
-        <button class="smash-btn smash-hard" data-smash="3" title="Разнести гитару в щепки">В щепки</button>
-        <button class="smash-btn smash-reset" data-smash="0" title="Собрать гитару заново" aria-label="Собрать заново">
+      <button class="pill-btn" data-action="frets" aria-pressed="false" title="Режим игры по ладам (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M4 9.5h16M4 14h16"/><path d="M9 5v14M15 5v14" opacity=".45"/><circle cx="12" cy="11.7" r="1.7"/></svg>
+        <span class="lbl" data-i18n="actions.frets">Лады</span>
+      </button>
+      <div class="smash-group" role="group" aria-label="Механика разрушения" data-i18n-aria="smash.groupAria">
+        <span class="smash-label" data-i18n="smash.label">Разрушить</span>
+        <button class="smash-btn" data-smash="1" title="Пустить трещины по деке" data-i18n-title="smash.cracksTitle" data-i18n="smash.cracks">Трещины</button>
+        <button class="smash-btn" data-smash="2" title="Разбить верхнюю деку и сорвать подставку" data-i18n-title="smash.breakTitle" data-i18n="smash.break">Разбить</button>
+        <button class="smash-btn smash-hard" data-smash="3" title="Разнести гитару в щепки" data-i18n-title="smash.toPiecesTitle" data-i18n="smash.toPieces">В щепки</button>
+        <button class="smash-btn smash-reset" data-smash="0" title="Собрать гитару заново" aria-label="Собрать заново" data-i18n-title="smash.resetTitle" data-i18n-aria="smash.resetAria">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
         </button>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Язык">
+        <button class="lang-btn" data-lang="ru" type="button" title="Сменить язык / Change language">RU</button>
+        <button class="lang-btn" data-lang="en" type="button" title="Сменить язык / Change language">EN</button>
       </div>
     </div>
   </header>
@@ -69,12 +77,12 @@
   <aside class="chords-panel" id="chords-panel" aria-hidden="true">
     <div class="cp-head">
       <div>
-        <span class="eyebrow">Аккорды</span>
+        <span class="eyebrow" data-i18n="chords.eyebrow">Аккорды</span>
         <h2 id="cp-title"><span id="cp-name"></span><small id="cp-full"></small></h2>
       </div>
-      <button class="cp-close" id="cp-close" type="button" title="Закрыть (Esc)" aria-label="Закрыть аккорды">×</button>
+      <button class="cp-close" id="cp-close" type="button" title="Закрыть (Esc)" aria-label="Закрыть аккорды" data-i18n-title="chords.closeTitle" data-i18n-aria="chords.closeAria">×</button>
     </div>
-    <div class="cp-chips" id="cp-chips" role="tablist" aria-label="Выбрать аккорд"></div>
+    <div class="cp-chips" id="cp-chips" role="tablist" aria-label="Выбрать аккорд" data-i18n-aria="chords.selectAria"></div>
     <div class="cp-main">
       <div class="cp-diagram" id="cp-diagram"></div>
       <div class="cp-info">
@@ -85,31 +93,44 @@
     <div class="cp-foot">
       <button class="cp-strum" id="cp-strum" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><path d="M8 7l-4 5 4 5"/></svg>
-        <span>Сыграть</span>
+        <span data-i18n="chords.strum">Сыграть</span>
       </button>
       <div class="cp-songs" id="cp-songs"></div>
     </div>
-    <div class="cp-hint"><kbd>A</kbd>–<kbd>L</kbd> аккорды по буквам · <kbd>1</kbd>–<kbd>6</kbd> струны · <kbd>Esc</kbd> закрыть</div>
+    <div class="cp-hint"><kbd>A</kbd>–<kbd>L</kbd> <span data-i18n="chords.hintChords">аккорды по буквам</span> · <kbd>1</kbd>–<kbd>6</kbd> <span data-i18n="chords.hintStrings">струны</span> · <kbd>Esc</kbd> <span data-i18n="chords.hintClose">закрыть</span></div>
   </aside>
 
-  <div class="views" aria-label="Ракурсы">
-    <div class="views-label">Ракурс</div>
-    <button class="view-btn" data-view="overview"><span>Общий вид</span><i></i></button>
-    <button class="view-btn" data-view="front"><span>Анфас</span><i></i></button>
-    <button class="view-btn" data-view="head"><span>Головка</span><i></i></button>
-    <button class="view-btn" data-view="back"><span>Со спины</span><i></i></button>
-    <button class="view-btn" data-view="cutaway"><span>Веерные пружины</span><i></i></button>
+  <aside class="frets-panel" id="frets-panel" aria-hidden="true">
+    <div class="cp-head">
+      <div>
+        <span class="eyebrow" data-i18n="frets.eyebrow">Игра по ладам</span>
+        <h2 id="fp-title"><span data-i18n="frets.title">Режим игры</span></h2>
+      </div>
+      <button class="cp-close" id="fp-close" type="button" title="Закрыть (Esc)" aria-label="Закрыть режим игры" data-i18n-title="frets.closeTitle" data-i18n-aria="frets.closeAria">×</button>
+    </div>
+    <p class="fp-readout" id="fp-readout" data-i18n="frets.empty">Выберите струну и лад на грифе</p>
+    <p class="fp-hint" data-i18n="frets.hint">Нажимайте любой лад любой струны — нота звучит, а лад подсвечивается</p>
+    <div class="cp-hint fp-tip" data-i18n-html="frets.tip">Клик по грифу · <kbd>T</kbd> или <kbd>Esc</kbd> — закрыть</div>
+  </aside>
+
+  <div class="views" aria-label="Ракурсы" data-i18n-aria="views.aria">
+    <div class="views-label" data-i18n="views.label">Ракурс</div>
+    <button class="view-btn" data-view="overview"><span data-i18n="views.overview">Общий вид</span><i></i></button>
+    <button class="view-btn" data-view="front"><span data-i18n="views.front">Анфас</span><i></i></button>
+    <button class="view-btn" data-view="head"><span data-i18n="views.head">Головка</span><i></i></button>
+    <button class="view-btn" data-view="back"><span data-i18n="views.back">Со спины</span><i></i></button>
+    <button class="view-btn" data-view="cutaway"><span data-i18n="views.cutaway">Веерные пружины</span><i></i></button>
   </div>
 
   <div class="dock" id="dock">
     <div class="tuner-cents" id="tuner-cents" aria-live="polite"></div>
-    <div class="strings-ui" id="strings-ui" aria-label="Сыграть струну"></div>
+    <div class="strings-ui" id="strings-ui" aria-label="Сыграть струну" data-i18n-aria="dock.stringsAria"></div>
     <div class="hint-row">
-      <span><kbd>1</kbd>–<kbd>6</kbd> сыграть струну</span>
-      <span><kbd>Двойной клик</kbd> оборвать струну</span>
-      <span><kbd>Тянуть колок</kbd> настройка</span>
-      <span><kbd>Перетащить</kbd> вращать</span>
-      <span><kbd>Колесо</kbd> приблизить</span>
+      <span><kbd>1</kbd>–<kbd>6</kbd> <span data-i18n="dock.stringHint">сыграть струну</span></span>
+      <span><kbd data-i18n="dock.breakKey">×</kbd> <span data-i18n="dock.breakHint">оборвать струну</span></span>
+      <span><kbd data-i18n="dock.tunerKey">Тянуть колок</kbd> <span data-i18n="dock.tunerHint">настройка</span></span>
+      <span><kbd data-i18n="dock.dragKey">Перетащить</kbd> <span data-i18n="dock.dragHint">вращать</span></span>
+      <span><kbd data-i18n="dock.zoomKey">Колесо</kbd> <span data-i18n="dock.zoomHint">приблизить</span></span>
     </div>
   </div>
 
@@ -117,7 +138,7 @@
     <div class="loader-inner">
       <div class="loader-ring"></div>
       <p>Classica</p>
-      <span>собираем инструмент</span>
+      <span data-i18n="loader.subtitle">собираем инструмент</span>
     </div>
   </div>
 </div>

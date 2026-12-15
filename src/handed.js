@@ -14,32 +14,40 @@ export function applyBasePose(guitar) {
   guitar.updateMatrixWorld(true);
 }
 
-// Chord-mode "player's eye" pose: from the upright base the instrument swings
-// a quarter turn (neck left, body right) and tips its soundboard toward the
-// camera. The swing pivots around local (0, pivotLocalY, 0) so the guitar
-// turns in place instead of sliding.
+// Chord-mode "lying in front of the player" pose: from the upright base the
+// instrument swings a quarter turn (neck left, body right) and lays nearly flat
+// (soundboard tipped up toward the viewer by a small angle, ~13°). The swing
+// pivots around local (0, pivotLocalY, 0) so the guitar turns in place instead
+// of sliding.
 export const CHORD_POSE = {
   deltaZ: Math.PI / 2,
-  tiltX: -0.66,
+  tiltX: -1.35,
   // World point the local pivot maps to at t=0 (BASE position of local (0, 380, 0)).
   pivot: [0, -68, 0],
   pivotLocalY: 380,
 };
 
-// Pose for chord-mode blend t in [0, 1]. Rotation order is XYZ (THREE default),
+// Fret-play mode shares the horizontal pose but tips the deck a little more
+// toward the viewer so the whole fretboard is easy to read and click.
+export const FRET_POSE = {
+  ...CHORD_POSE,
+  tiltX: -1.18,
+};
+
+// Pose for player-mode blend t in [0, 1]. Rotation order is XYZ (THREE default),
 // so the Z swing orients the neck and the X tilt leans the deck to the camera.
-export function chordPoseAt(t) {
-  const d = CHORD_POSE.deltaZ * t;
+export function chordPoseAt(t, pose = CHORD_POSE) {
+  const d = pose.deltaZ * t;
   const rz = BASE_POSE.rotationZ + d;
-  const rx = CHORD_POSE.tiltX * t;
-  const L = CHORD_POSE.pivotLocalY;
+  const rx = pose.tiltX * t;
+  const L = pose.pivotLocalY;
   const cy = Math.cos(rz), sy = Math.sin(rz);
   const ca = Math.cos(rx), sa = Math.sin(rx);
   return {
     rx,
     rz,
-    px: CHORD_POSE.pivot[0] + L * sy,
-    py: CHORD_POSE.pivot[1] - L * cy * ca,
-    pz: CHORD_POSE.pivot[2] - L * cy * sa,
+    px: pose.pivot[0] + L * sy,
+    py: pose.pivot[1] - L * cy * ca,
+    pz: pose.pivot[2] - L * cy * sa,
   };
 }
