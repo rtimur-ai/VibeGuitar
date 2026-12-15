@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 55 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 60 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -28,10 +28,11 @@ npm run check        # headless Chromium: 55 проверок (нужен /usr/b
 | `src/locales/ru.js`, `src/locales/en.js` | Локализация UI, деталей, аккордов и песен (RU по умолчанию). |
 | `src/content.js` | Тексты `PARTS`, координаты `HOTSPOTS`, камеры `VIEWS` / `PART_VIEW`. |
 | `src/audio.js` | WebAudio: щипок струны (Karplus-Strong-подобный/осцилляторы), аккорды, перкуссия. |
-| `src/chords.js` | Библиотека аккордов (`CHORDS`: 9 базовых + 29 расширенных по типам `CHORD_TYPES`), `BASIC_CHORDS`/`EXTENDED_CHORDS`, песни (`SONGS`, 8 шт.), `getChord`, адаптивный генератор SVG-схемы `chordSVG` (окно из 4 ладов сдвигается для высоких позиций). |
+| `src/chords.js` | 9 базовых аккордов (`CHORDS`/`BASIC_CHORDS`), песни (`SONGS`, 8 шт.), `getChord` (базовые + сгенерированные по id через `chordgen.js`), адаптивный генератор SVG-схемы `chordSVG` (окно из 4 ладов сдвигается для высоких позиций). |
+| `src/chordgen.js` | Музыкальная теория для конструктора: `ROOTS` (12 тоник), `CHORD_DIRECTIONS` (5 направлений) и `CHORD_QUALITIES` (17 качеств: трезвучия, септаккорды, нонаккорды, add/sus), построение нот по ступеням, автоподбор аппликатур `generatedChord(root, quality)` для стандартного строя, тексты `QUALITY_TEXT`/`DIRECTION_TEXT` и примеры `QUALITY_EXAMPLES`/`BASIC_EXAMPLES`. |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (55 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (60 проверок). |
 
 ## Соглашения по координатам модели
 
@@ -104,38 +105,64 @@ npm run check        # headless Chromium: 55 проверок (нужен /usr/b
   `src/chordviz.js`, вызывается из `update(dt, time, camera)`): без этого
   после наклона гитары цифры читались бы с ребра.
 
-## Библиотека аккордов: типы и расширенный режим
+## Библиотека аккордов: конструктор (расширенный режим)
 
-- Каждый объект в `CHORDS` имеет поле `type`: `'basic'` (9 базовых: Am Em C G D Dm E A F —
-  у них есть `key`/`keyLabel` для клавиш `A–L`) или один из `CHORD_TYPES`:
-  `'bard'` (A7, D7, E7, Bm), `'jazz'` (Bm7b5, Dm7b5, Adim, C6, Am6),
-  `'add'` (Asus2, Asus4, Dsus4, Cadd9, Gadd9, Eadd9), `'sept'` (Cmaj7, Am7, Dm7,
-  G7, Em7, Fmaj7, B7, Gmaj7), `'ninth'` (C9, D9, E9, A9, Em9, Dm9).
-  `BASIC_CHORDS` / `EXTENDED_CHORDS` — готовые срезы; `CHORD_TYPES` — порядок вкладок.
-- Аппликатуры проверены на стандартном строе, лад ≤ 6; `barre` = номер лада
-  (2 у Bm, 5 у Dm7b5 и Dm9). `chordSVG` ищет максимальный лад и при >4 сдвигает
-  окно (подпись позиции `start..start+3`, гриф без «порожка»); `chordviz.js`
-  рисует баррэ только по струнам, где `fret >= barre`.
-- UI: в панели аккордов кнопка `#cp-ext-toggle` («Расширенные» / «Extended»)
-  переключает `state.chordsExtended`; блок `#cp-ext` (скрыт атрибутом `hidden`)
-  содержит вкладки `#cp-types .cp-type[data-type]` и чипы `#cp-ext-chips`.
-  `renderExtChips()` фильтрует `EXTENDED_CHORDS` по `state.chordType` (по умолчанию
-  первый тип), `setExtendedMode(on)` обновляет видимость и пересчитывает кадр
-  (`reframeChordPanel()` → `computeChordView()`), т.к. панель растёт по высоте.
-  При проигрывании песни, если аккорд расширенный и режим открыт, активная
-  вкладка переключается на его тип. `setChordType`/`setExtendedMode` есть в
-  `window.__guitar`.
-- `SONGS` — 8 песен: 2 базовые (kuznechik, spanish) + bard, blues, jazz,
-  sevenths, add, ninths; все `steps` ссылаются на существующие id в `CHORDS`.
-  Список песен в `.cp-foot` — горизонтальная прокручиваемая лента
-  (`.cp-songs-wrap` + `.cp-songs`, `overflow-x: auto`), работает и на мобильных,
-  и в ландшафте; `.cp-song` не сжимается (`flex: none`) и не переносится.
-- i18n: новые ключи `ui` в обоих файлах — `chords.ext`, `chords.extTitle`,
-  `chords.typesAria`, `chords.songsLabel`, `chords.type.<bard|jazz|add|sept|ninth>`,
-  `chords.typeTip.<...>`. Русские названия/описания расширенных аккордов и песен
-  лежат в `chords.js` (и автоматически попадают в `ru.js`), английские — в `en.js`
-  (для каждого нового аккорда/песни обязателен блок `chords[id]` / `songs[id]`
-  в `en.js`).
+- База — 9 базовых аккордов `CHORDS` (`type: 'basic'`, у них `key`/`keyLabel` для
+  клавиш `A–L`). Остальные аккорды не перечислены вручную: их строит
+  `src/chordgen.js` как `тоника × направление`.
+- `ROOTS` — 12 тоник с обиходными гитарными именами (`C Db D Eb E F F# G Ab A Bb B`),
+  у каждой `letter`/`alter`/`pc`; `rootDisplay()` и `spellTone()` дают правильную
+  ноту (`Bb`, `F♯`, `B♭♭` для dim7) по ступеням `degrees` (1, ♭3, 5, ♭7, 9…).
+- `CHORD_DIRECTIONS` — 5 направлений построения и их качества (`CHORD_QUALITIES`):
+  `triad` (maj, min, dim), `seventh` (maj7, 7, m7, m7b5, dim7),
+  `ninth` (maj9, 9, m9 — квинта может опускаться), `add` (add9, 6, m6),
+  `sus` (sus2, sus4, 7sus4). Итого `12 × 17 = 204` аккорда; id = `root + suffix`
+  (`Dm7`, `Ebmaj9`, `F#sus4`, `Bdim7`).
+- `generatedChord(rootId, qualityId)` ищет аппликатуру перебором: бас — тоника
+  (`bass = 0..3`), звучащие струны подряд, все ступени аккорда (кроме 5-й у
+  нонаккордов), растяжка ≤ 4 лада, лад ≤ 12. Скоринг предпочитает открытые
+  струны, меньший бас и низкую позицию. Пальцы назначаются `assignFingers()`:
+  без баррэ до 4 пальцев; баррэ — только классической формы (остальные пальцы
+  выше порожка баррэ) и только если без него не хватает пальцев (или оно
+  экономит пальцы). Результат кэшируется по id.
+- `getChord(id)` в `chords.js` сначала ищет базовый аккорд, иначе `parseChordId`
+  → `generatedChord`. Сгенерированный аккорд имеет `generated: true`, `root`,
+  `quality`, `direction`, `formula: '1–♭3–5–♭7'`, `tones: ['D','F','A','C']`,
+  `barreSpan: [i0, i1]` (используется `chordSVG` и `chordviz.js`, чтобы баррэ
+  рисовалось только по нужным струнам; для ручных аккордов fallback — все
+  струны с `fret >= barre`).
+- UI: кнопка `#cp-ext-toggle` («Расширенные»/«Extended») открывает `#cp-ext`:
+  ряд тоник `#cp-tonics .cp-tonic[data-root]`, ряд направлений
+  `#cp-types .cp-type[data-type]`, чипы `#cp-ext-chips` (качества выбранного
+  направления). `renderBuilder()` перерисовывает чипы и заголовки;
+  `setExtendedMode(on)` переключает `state.chordsExtended`, класс
+  `body.chords-extended`/`.chords-panel.extended` (плотная вёрстка) и пересчитывает
+  кадр (`reframeChordPanel()` → `computeChordView()`). В `state` — `chordRoot`,
+  `chordDirection`. В `window.__guitar` есть `setBuilder(root, dir)`, `getChord`,
+  `ROOTS`, `CHORD_DIRECTIONS`.
+- Описание выбранного сгенерированного аккорда: `syncChordUI()` собирает
+  «Тоника: Ре (D) · Формула 1–♭3–5–♭7. <QUALITY_TEXT.desc>», факты `Формула/Ноты/Тоника`
+  и блок примеров `#cp-examples` («Где услышать» — `LOCALES[lang].examples[quality]`
+  или `[chord.id]` для базовых). Тексты качеств — `QUALITY_TEXT` в `chordgen.js`
+  (RU) и `qualities` в `en.js`; направления — `DIRECTION_TEXT` (RU) / `directions`
+  в `en.js`; русские названия тоник — `TONIC_NAMES.ru` → `ru.tonics`.
+- `SONGS` — 8 песен: kuznechik, spanish + bard (Am Dm E7 A7), blues (A7 D7 E7),
+  jazz (Dm7 G7 Cmaj7), sevenths (Cmaj7 Am7 Dm7 G7), add (Cadd9 Gadd9 Dsus4 Asus4),
+  ninths (C9 Dm9 Em9 A9). Все `steps` используют id, которые резолвит `getChord`.
+  Список песен вынесен в отдельный блок `.cp-songs-block` под `.cp-foot`:
+  вертикальная сетка `#cp-songs` (4 колонки на десктопе, 2 на мобильном/ландшафте),
+  `max-height` + `overflow-y: auto` на десктопе, счётчик `#cp-songs-count`.
+  При проигрывании расширенного аккорда, если режим открыт, конструктор
+  переключается на его тонику/направление.
+- Вёрстка: у `.chords-panel` `max-height: calc(100vh - 106px)` и внутренний скролл;
+  в `.chords-panel.extended` уменьшены отступы/заголовок/чипы, чтобы панель
+  целиком влезала в 1440×900 без прокрутки. На ≤860px панель — нижний лист
+  (56vh, скроллится сама), на ландшафте ≤1000×520 — левая колонка со скроллом.
+- i18n-ключи (`ui`): `chords.builderAria`, `chords.tonic`, `chords.direction`,
+  `chords.typeAria`, `chords.chordAria`, `chords.songsAria`, `chords.songsExamples`,
+  `chords.examples`, `chords.formula`, `chords.tones`, `chords.voicingAuto`,
+  `chords.extTitle`. Примеры названий песен — латиницей (не переводятся),
+  подписи исполнителей/описания — в `examples` обоих словарей.
 
 ## Грабли и выученные уроки
 
@@ -193,8 +220,8 @@ npm run check        # headless Chromium: 55 проверок (нужен /usr/b
 destruction, chordViz, selectPart, toggleCutaway, pluckString, breakString,
 restringString, setTunerCents, tunerState, applySmash, setChord, strumChord,
 openChordPanel, closeChordPanel, toggleChordPanel, toggleSong, stopSong,
-setExtendedMode, setChordType, CHORDS, CHORD_TYPES, BASIC_CHORDS, EXTENDED_CHORDS,
-SONGS, computeChordView`.
+setExtendedMode, setBuilder, getChord, CHORDS, BASIC_CHORDS, ROOTS,
+CHORD_DIRECTIONS, SONGS, computeChordView`.
 
 Основные горячие клавиши: `1–6` — щипок струны, `A–L` — выбор аккорда
 (повторное нажатие — бой), `C` — cutaway, `R` — автоповорот,

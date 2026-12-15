@@ -5,7 +5,8 @@ import { buildGuitar, DIM } from './model.js';
 import { PARTS, HOTSPOTS, VIEWS, PART_VIEW } from './content.js';
 import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
-import { CHORDS, CHORD_TYPES, BASIC_CHORDS, EXTENDED_CHORDS, SONGS, getChord, chordSVG } from './chords.js';
+import { CHORDS, BASIC_CHORDS, SONGS, getChord, chordSVG } from './chords.js';
+import { ROOTS, CHORD_DIRECTIONS, chordMeta } from './chordgen.js';
 import { createChordViz } from './chordviz.js';
 import { applyBasePose, chordPoseAt, CHORD_POSE, FRET_POSE } from './handed.js';
 import { createFretViz } from './fretviz.js';
@@ -18,6 +19,7 @@ const uiLocale = () => LOCALES[lang].ui;
 function t(key, vars) {
   let str = uiLocale()[key];
   if (str == null) str = LOCALES.ru.ui[key] ?? key;
+  if (str === key && !uiLocale()[key]) str = key;
   if (vars) for (const [k, v] of Object.entries(vars)) str = str.replaceAll(`{${k}}`, String(v));
   return str;
 }
@@ -33,6 +35,21 @@ function locChord(chord) {
 function locSong(song) {
   const l = LOCALES[lang].songs[song.id];
   return l ? { ...song, ...l } : song;
+}
+function locDirection(id) {
+  return LOCALES[lang].directions[id] || LOCALES.ru.directions[id] || { label: id, tip: '' };
+}
+function locQuality(id) {
+  return LOCALES[lang].qualities[id] || LOCALES.ru.qualities[id] || { title: id, desc: '' };
+}
+function locExamples(chord) {
+  const src = LOCALES[lang].examples || LOCALES.ru.examples;
+  if (chord.generated) return src[chord.quality] || [];
+  return src[chord.id] || [];
+}
+function locTonic(id) {
+  if (lang !== 'ru') return id;
+  return (LOCALES.ru.tonics && LOCALES.ru.tonics[id]) || id;
 }
 
 const $ = (sel) => document.querySelector(sel);
@@ -199,7 +216,8 @@ const state = {
   chord: null,
   chordsOpen: false,
   chordsExtended: false,
-  chordType: CHORD_TYPES[0],
+  chordRoot: 'C',
+  chordDirection: 'seventh',
   fretsOpen: false,
   playerPose: 'chords',             // 'chords' | 'frets' → which horizontal pose to use
   lastFret: null,                   // { stringIdx, fret, note } in fret-play mode
@@ -945,8 +963,11 @@ const cpStrBtn = $('#cp-strum');
 const cpSongsEl = $('#cp-songs');
 const cpExtToggle = $('#cp-ext-toggle');
 const cpExt = $('#cp-ext');
+const cpTonEl = $('#cp-tonics');
 const cpTypesEl = $('#cp-types');
 const cpExtChips = $('#cp-ext-chips');
+const cpExamples = $('#cp-examples');
+const cpSongsCount = $('#cp-songs-count');
 const chordsToggleBtn = document.querySelector('[data-action="chords"]');
 const KEY_TO_CHORD = Object.fromEntries(BASIC_CHORDS.map((c) => [c.key, c.id]));
 
@@ -956,8 +977,9 @@ function makeChip(c) {
   b.className = 'cp-chip';
   b.dataset.chord = c.id;
   b.setAttribute('role', 'tab');
-  b.innerHTML = `<span>${c.name}</span><kbd>${c.keyLabel}</kbd>`;
-  b.title = `${locChord(c).title}${c.keyLabel ? ` — ${c.keyLabel}` : ''}`;
+  b.innerHTML = `<span>${c.name}</span>${c.keyLabel ? `<kbd>${c.keyLabel}</kbd>` : ''}`;
+  const chipTitle = c.generated ? locQuality(c.quality).title : locChord(c).title;
+  b.title = `${chipTitle}${c.keyLabel ? ` — ${c.keyLabel}` : ''}`;
   b.addEventListener('click', () => {
     audio.ensure?.();
     setChord(c.id, { strum: true });
@@ -968,32 +990,61 @@ BASIC_CHORDS.forEach((c) => cpChips.appendChild(makeChip(c)));
 const chipEls = [...cpChips.querySelectorAll('.cp-chip')];
 const allChipEls = () => [...chordsPanel.querySelectorAll('.cp-chip')];
 
-// Extended chord types: tabs filter the ext-chord chips.
-CHORD_TYPES.forEach((type) => {
+// --- Extended mode: chord builder (tonic × construction direction) ----------
+ROOTS.forEach((r) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'cp-tonic';
+  b.dataset.root = r.id;
+  b.setAttribute('role', 'tab');
+  b.textContent = r.id;
+  b.addEventListener('click', () => {
+    audio.ensure?.();
+    state.chordRoot = r.id;
+    renderBuilder();
+  });
+  cpTonEl.appendChild(b);
+});
+const tonicEls = [...cpTonEl.querySelectorAll('.cp-tonic')];
+
+CHORD_DIRECTIONS.forEach((d) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'cp-type';
-  b.dataset.type = type;
+  b.dataset.type = d.id;
   b.setAttribute('role', 'tab');
   b.addEventListener('click', () => {
     audio.ensure?.();
-    state.chordType = type;
-    renderExtChips();
+    state.chordDirection = d.id;
+    renderBuilder();
   });
   cpTypesEl.appendChild(b);
 });
 const typeEls = [...cpTypesEl.querySelectorAll('.cp-type')];
 
-function renderExtChips() {
-  cpExtChips.innerHTML = '';
-  EXTENDED_CHORDS.filter((c) => c.type === state.chordType).forEach((c) => cpExtChips.appendChild(makeChip(c)));
-  typeEls.forEach((b) => {
-    const on = b.dataset.type === state.chordType;
+function renderBuilder() {
+  tonicEls.forEach((b) => {
+    const on = b.dataset.root === state.chordRoot;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
-    b.textContent = t(`chords.type.${b.dataset.type}`);
-    b.title = t(`chords.typeTip.${b.dataset.type}`);
+    b.title = t('chords.tonic');
   });
+  typeEls.forEach((b) => {
+    const on = b.dataset.type === state.chordDirection;
+    const d = locDirection(b.dataset.type);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.textContent = d.label;
+    b.title = d.tip;
+  });
+  cpExtChips.innerHTML = '';
+  const dir = CHORD_DIRECTIONS.find((d) => d.id === state.chordDirection);
+  if (dir) {
+    dir.qualities.forEach((qid) => {
+      const meta = chordMeta(state.chordRoot, qid);
+      cpExtChips.appendChild(makeChip(meta));
+    });
+  }
   syncChordUI();
 }
 
@@ -1001,8 +1052,9 @@ function setExtendedMode(on, { reframe = true } = {}) {
   state.chordsExtended = !!on;
   chordsPanel.classList.toggle('extended', state.chordsExtended);
   cpExt.hidden = !state.chordsExtended;
+  document.body.classList.toggle('chords-extended', state.chordsExtended);
   if (cpExtToggle) cpExtToggle.setAttribute('aria-pressed', state.chordsExtended ? 'true' : 'false');
-  if (state.chordsExtended) renderExtChips();
+  if (state.chordsExtended) renderBuilder();
   else syncChordUI();
   if (reframe) reframeChordPanel();
 }
@@ -1025,9 +1077,7 @@ SONGS.forEach((song) => {
   b.type = 'button';
   b.className = 'cp-song';
   b.dataset.song = song.id;
-  const ls = locSong(song);
-  b.innerHTML = `<span>▶</span><span>${ls.title}</span><small>${ls.subtitle}</small>`;
-  b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
+  b.setAttribute('role', 'listitem');
   b.addEventListener('click', () => {
     audio.ensure?.();
     toggleSong(song);
@@ -1035,14 +1085,16 @@ SONGS.forEach((song) => {
   cpSongsEl.appendChild(b);
 });
 const songEls = [...cpSongsEl.querySelectorAll('.cp-song')];
+if (cpSongsCount) cpSongsCount.textContent = String(SONGS.length);
 
 function renderSongButton(song) {
   const b = cpSongsEl.querySelector(`.cp-song[data-song="${song.id}"]`);
   if (!b) return;
   const ls = locSong(song);
-  b.innerHTML = `<span class="cp-song-play">▶</span><span class="cp-song-title">${ls.title}</span><small>${ls.subtitle}</small>`;
+  b.innerHTML = `<span class="cp-song-play" aria-hidden="true">▶</span><span class="cp-song-title">${ls.title}</span><small>${ls.subtitle}</small>`;
   b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
 }
+SONGS.forEach((song) => renderSongButton(song));
 
 let strumTimers = [];
 function vibrateString(i, strength = 0.8) {
@@ -1100,17 +1152,34 @@ function syncChordUI() {
   });
   if (chord) {
     const lc = locChord(chord);
+    const generated = !!chord.generated;
     cpName.textContent = chord.name;
-    cpFull.textContent = lc.title;
+    cpFull.textContent = generated ? locQuality(chord.quality).title : lc.title;
     cpDiagram.innerHTML = chordSVG(chord).replace('aria-label="Аппликатура', `aria-label="${t('chords.diagramAria', { name: chord.name })}`);
-    cpDesc.textContent = lc.desc;
-    cpFacts.innerHTML = lc.facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+    const tonicName = locTonic(chord.root);
+    const tonicLabel = tonicName === chord.root ? tonicName : `${tonicName} (${chord.root})`;
+    cpDesc.textContent = generated
+      ? `${t('chords.tonic')}: ${tonicLabel} · ${t('chords.formula')} ${chord.formula}. ${locQuality(chord.quality).desc}`
+      : lc.desc;
+    cpFull.title = generated ? t('chords.voicingAuto') : '';
+    const facts = generated
+      ? [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel]]
+      : (lc.facts || []);
+    cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+    if (cpExamples) {
+      const ex = locExamples(chord);
+      cpExamples.innerHTML = ex.length
+        ? `<span class="cp-ex-label">${t('chords.examples')}</span>` + ex.map((e) => `<span class="cp-ex">${e}</span>`).join('')
+        : '';
+      cpExamples.hidden = !ex.length;
+    }
   } else {
     cpName.textContent = '';
     cpFull.textContent = '';
     cpDiagram.innerHTML = '';
     cpDesc.textContent = '';
     cpFacts.innerHTML = '';
+    if (cpExamples) { cpExamples.innerHTML = ''; cpExamples.hidden = true; }
   }
 }
 
@@ -1307,11 +1376,11 @@ function toggleSong(song) {
       syncChordUI();
       strumChord(chord, { velocity: 0.82, spread: 24 });
       // light up the matching chip while the chord rings
-      if (chord.type && chord.type !== 'basic' && state.chordsExtended) {
-        if (state.chordType !== chord.type) {
-          state.chordType = chord.type;
-          renderExtChips();
-        }
+      if (chord.generated && state.chordsExtended) {
+        const changed = state.chordRoot !== chord.root || state.chordDirection !== chord.direction;
+        state.chordRoot = chord.root;
+        state.chordDirection = chord.direction;
+        if (changed) renderBuilder();
       }
       const chip = allChipEls().find((b) => b.dataset.chord === cid);
       if (chip) { chip.classList.add('hit'); setTimeout(() => chip.classList.remove('hit'), 260); }
@@ -1448,14 +1517,12 @@ function setLang(code) {
     const chip = cpChips.querySelector(`.cp-chip[data-chord="${c.id}"]`);
     if (chip) chip.title = `${locChord(c).title} — ${c.keyLabel}`;
   });
-  EXTENDED_CHORDS.forEach((c) => {
-    const chip = cpExtChips.querySelector(`.cp-chip[data-chord="${c.id}"]`);
-    if (chip) chip.title = locChord(c).title;
-  });
   typeEls.forEach((b) => {
-    b.textContent = t(`chords.type.${b.dataset.type}`);
-    b.title = t(`chords.typeTip.${b.dataset.type}`);
+    const d = locDirection(b.dataset.type);
+    b.textContent = d.label;
+    b.title = d.tip;
   });
+  if (state.chordsExtended) renderBuilder();
   SONGS.forEach((song) => renderSongButton(song));
   if (state.chord) syncChordUI();
   if (state.fretsOpen && state.lastFret) showFretMark(state.lastFret.stringIdx, state.lastFret.fret);
@@ -1642,4 +1709,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, CHORD_TYPES, BASIC_CHORDS, EXTENDED_CHORDS, SONGS, computeChordView, computeFretView, setLang, setExtendedMode, setChordType: (t) => { state.chordType = t; renderExtChips(); }, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, CHORD_DIRECTIONS, computeChordView, computeFretView, setLang, setExtendedMode, getChord, setBuilder: (root, direction) => { if (root) state.chordRoot = root; if (direction) state.chordDirection = direction; renderBuilder(); }, get lang() { return lang; } };

@@ -1,5 +1,6 @@
 import { PARTS } from '../content.js';
 import { CHORDS, SONGS } from '../chords.js';
+import { DIRECTION_TEXT, QUALITY_TEXT, QUALITY_EXAMPLES, BASIC_EXAMPLES, TONIC_NAMES } from '../chordgen.js';
 
 const chordMap = Object.fromEntries(CHORDS.map((c) => [c.id, {
   title: c.title, desc: c.desc, notes: c.notes, bass: c.bass, mood: c.mood, facts: c.facts,
@@ -65,19 +66,19 @@ export default {
     'chords.fingers': 'пальцы {n}',
     'chords.playSongTitle': 'Проиграть: {title} ({sub})',
     'chords.ext': 'Расширенные',
-    'chords.extTitle': 'Показать типы аккордов: бардовские, джазовые, с надстройками, септаккорды, нонаккорды',
-    'chords.typesAria': 'Типы аккордов',
+    'chords.extTitle': 'Конструктор аккордов: тоника и направление построения (трезвучия, септаккорды, нонаккорды, надстройки, sus)',
+    'chords.builderAria': 'Тоника аккорда',
+    'chords.tonic': 'Тоника',
+    'chords.direction': 'Направление',
+    'chords.typeAria': 'Направление построения аккорда',
+    'chords.chordAria': 'Выбрать аккорд',
+    'chords.songsAria': 'Песни и примеры',
+    'chords.songsExamples': 'Песни и примеры',
+    'chords.examples': 'Где услышать',
+    'chords.formula': 'Формула',
+    'chords.tones': 'Ноты',
+    'chords.voicingAuto': 'Аппликатура подобрана автоматически под стандартный строй',
     'chords.songsLabel': 'Песни',
-    'chords.type.bard': 'Бардовские',
-    'chords.type.jazz': 'Джазовые',
-    'chords.type.add': 'С надстройками',
-    'chords.type.sept': 'Септаккорды',
-    'chords.type.ninth': 'Нонаккорды',
-    'chords.typeTip.bard': 'Простые открытые аккорды и септаккорды для бардовских песен',
-    'chords.typeTip.jazz': 'Джазовая гармоника: полууменьшенные, уменьшенные, секстаккорды',
-    'chords.typeTip.add': 'Аккорды с добавленными ступенями: sus2, sus4, add9',
-    'chords.typeTip.sept': 'Септаккорды: maj7, m7, 7 — мягкая и джазовая краска',
-    'chords.typeTip.ninth': 'Нонаккорды: 9 и m9 для плотного, «густого» звучания',
     'frets.eyebrow': 'Игра по ладам',
     'frets.title': 'Режим игры',
     'frets.closeTitle': 'Закрыть (Esc)',
@@ -99,4 +100,8 @@ export default {
   parts: PARTS,
   chords: chordMap,
   songs: songMap,
+  directions: Object.fromEntries(Object.entries(DIRECTION_TEXT).map(([k, v]) => [k, { label: v.label, tip: v.tip }])),
+  qualities: QUALITY_TEXT,
+  examples: { ...QUALITY_EXAMPLES, ...BASIC_EXAMPLES },
+  tonics: TONIC_NAMES.ru,
 };

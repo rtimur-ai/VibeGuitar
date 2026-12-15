@@ -161,7 +161,8 @@ export function createChordViz({ guitar, D, P }) {
     if (chord.barre) {
       const y = fretCenterY(chord.barre);
       const span = [];
-      for (let i = 0; i < 6; i++) if (chord.frets[i] >= chord.barre) span.push(i);
+      if (chord.barreSpan) span.push(chord.barreSpan[0], chord.barreSpan[1]);
+      else for (let i = 0; i < 6; i++) if (chord.frets[i] >= chord.barre) span.push(i);
       const i0 = span.length ? Math.min(...span) : 0;
       const i1 = span.length ? Math.max(...span) : 5;
       const a = stringPoint(i0, y);

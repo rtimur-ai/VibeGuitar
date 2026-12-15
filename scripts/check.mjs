@@ -1,6 +1,6 @@
 // Smoke check: opens index.html in headless Chromium and validates the main
 // interactions (upright right-handed overview, chords mode pose/framing/markers,
-// strumming, extended chord types/songs, destruction reset) with zero page errors.
+// strumming, extended chord builder, song list, destruction reset) with zero page errors.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -165,93 +165,149 @@ const result = await page.evaluate(async () => {
   g.stopSong();
   ok('chords: songs start and stop', playing);
 
-  // --- Extended chord types & richer song list -----------------------------
+  // --- Extended mode: chord builder (tonic × construction direction) -------
   const extToggle = document.getElementById('cp-ext-toggle');
   const extBox = document.getElementById('cp-ext');
-  ok('extended: mode is off and types are hidden by default', !g.state.chordsExtended && extBox.hidden && extToggle.getAttribute('aria-pressed') === 'false');
+  ok('extended: mode is off and builder is hidden by default', !g.state.chordsExtended && extBox.hidden && extToggle.getAttribute('aria-pressed') === 'false');
   extToggle.click();
   await wait(200);
-  ok('extended: toggle reveals chord type tabs', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true');
-  const typeBtns = [...document.querySelectorAll('#cp-types .cp-type')];
-  ok('extended: five chord types are listed in Russian', typeBtns.length === 5 && typeBtns.map((b) => b.dataset.type).join(',') === 'bard,jazz,add,sept,ninth' && typeBtns.some((b) => b.textContent === 'Септаккорды') && typeBtns.some((b) => b.textContent === 'Нонаккорды'));
+  ok('extended: toggle reveals chord builder', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true');
+  const tonicBtns = [...document.querySelectorAll('#cp-tonics .cp-tonic')];
+  const dirBtns = [...document.querySelectorAll('#cp-types .cp-type')];
+  ok('builder: twelve tonics are listed', tonicBtns.length === 12 && tonicBtns.map((b) => b.dataset.root).join(',') === 'C,Db,D,Eb,E,F,F#,G,Ab,A,Bb,B', { roots: tonicBtns.map((b) => b.dataset.root) });
+  ok('builder: five construction directions in Russian', dirBtns.length === 5 && dirBtns.map((b) => b.dataset.type).join(',') === 'triad,seventh,ninth,add,sus' && dirBtns.some((b) => b.textContent === 'Трезвучия') && dirBtns.some((b) => b.textContent === 'Септаккорды') && dirBtns.some((b) => b.textContent === 'Нонаккорды'), { dirs: dirBtns.map((b) => b.textContent) });
 
-  document.querySelector('#cp-types .cp-type[data-type="sept"]').click();
-  await wait(150);
-  const septChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
-  ok('extended: seventh tab filters chips to seventh chords', g.state.chordType === 'sept' && septChips.includes('Cmaj7') && septChips.includes('Am7') && septChips.includes('G7') && septChips.length === 8 && document.querySelector('#cp-ext-chips .cp-chip[data-chord="Am"]') === null, { septChips });
+  // default direction is seventh on C; switch tonic to D
+  const cSeventh = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('builder: seventh direction on tonic C offers Cmaj7/C7/Cm7/Cm7b5/Cdim7', cSeventh.join(',') === 'Cmaj7,C7,Cm7,Cm7b5,Cdim7', { cSeventh });
+  tonicBtns.find((b) => b.dataset.root === 'D').click();
+  await wait(120);
+  const dSeventh = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('builder: switching tonic to D renames the chord family', g.state.chordRoot === 'D' && dSeventh.join(',') === 'Dmaj7,D7,Dm7,Dm7b5,Ddim7', { dSeventh });
+  dirBtns.find((b) => b.dataset.type === 'ninth').click();
+  await wait(120);
+  const dNinth = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('builder: ninth direction on D shows Dmaj9/D9/Dm9', dNinth.join(',') === 'Dmaj9,D9,Dm9', { dNinth });
+  dirBtns.find((b) => b.dataset.type === 'sus').click();
+  await wait(120);
+  const dSus = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('builder: sus direction on D shows Dsus2/Dsus4/D7sus4', dSus.join(',') === 'Dsus2,Dsus4,D7sus4', { dSus });
 
-  document.querySelector('#cp-types .cp-type[data-type="ninth"]').click();
-  await wait(150);
-  const ninthChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
-  ok('extended: ninth tab shows ninth chords', ninthChips.includes('C9') && ninthChips.includes('Dm9') && ninthChips.length === 6, { ninthChips });
-
-  // select a high-position extended chord (barre at fret 5) and check markers + SVG
-  document.querySelector('#cp-types .cp-type[data-type="sept"]').click();
+  // choose Dm7 and verify diagram, theory text and 3D markers
+  dirBtns.find((b) => b.dataset.type === 'seventh').click();
   await wait(100);
-  document.querySelector('#cp-ext-chips .cp-chip[data-chord="Cmaj7"]').click();
+  document.querySelector('#cp-ext-chips .cp-chip[data-chord="Dm7"]').click();
   await wait(900);
-  ok('extended: selecting Cmaj7 updates state, description and diagram', g.state.chord && g.state.chord.id === 'Cmaj7' && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent.includes('септаккорд'));
-  const cmDot = g.chordViz.group.children[1] && g.chordViz.group.children[1].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
-  const cmStr = g.chordViz.stringPoint(1, g.chordViz.fretCenterY(3));
-  ok('extended: 3D marker for Cmaj7 sits on the A string, 3rd fret', !!cmDot && Math.abs(cmDot.position.x - cmStr.x) < 2 && Math.abs(cmDot.position.y - cmStr.y) < 2, {
-    dot: cmDot ? [Math.round(cmDot.position.x), Math.round(cmDot.position.y)] : null,
+  ok('builder: selecting generated Dm7 updates state, theory title and diagram', g.state.chord && g.state.chord.id === 'Dm7' && g.state.chord.generated && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.includes('1–♭3–5–♭7') && document.getElementById('cp-facts').textContent.includes('D F A C'), {
+    title: document.getElementById('cp-full').textContent,
   });
-  g.setChord('A7', { quiet: true });
-  await wait(300);
-  ok('extended: extended chords can be selected directly (A7)', g.state.chord.id === 'A7' && document.querySelector('#cp-diagram svg text.finger') !== null && g.chordViz.group.children.length === 6);
+  const dm7Dot = g.chordViz.group.children[3] && g.chordViz.group.children[3].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
+  const dm7Str = g.chordViz.stringPoint(3, g.chordViz.fretCenterY(2));
+  ok('builder: 3D marker for Dm7 sits on the G string, 2nd fret', !!dm7Dot && Math.abs(dm7Dot.position.x - dm7Str.x) < 2 && Math.abs(dm7Dot.position.y - dm7Str.y) < 2, {
+    dot: dm7Dot ? [Math.round(dm7Dot.position.x), Math.round(dm7Dot.position.y)] : null,
+  });
+  ok('builder: generated chord shows music examples ("Where to hear it")', !document.getElementById('cp-examples').hidden && document.getElementById('cp-examples').textContent.includes('So What') && document.getElementById('cp-examples').textContent.includes('Где услышать'));
 
-  // high fret diagram shifts its position window (Dm9: barre at fret 5)
+  // high-position generated chord: diagram window shifts, barre renders
+  g.setBuilder('F#', 'triad');
+  g.setChord('F#m', { quiet: true });
+  await wait(300);
+  const fsmSvg = document.querySelector('#cp-diagram').innerHTML;
+  const fsmBar = g.chordViz.group.children.find((c) => c.children.some((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'));
+  ok('builder: barre chord F#m renders barre in SVG and 3D', g.state.chord.id === 'F#m' && fsmSvg.includes('class="barre"') && !!fsmBar, { children: g.chordViz.group.children.length });
+  g.setBuilder('D', 'ninth');
   g.setChord('Dm9', { quiet: true });
   await wait(300);
-  const svgHtml = document.querySelector('#cp-diagram').innerHTML;
-  ok('extended: high-position chord diagram shows shifted frets', g.state.chord.id === 'Dm9' && svgHtml.includes('class="barre"') && />5</.test(svgHtml) && !svgHtml.includes('class="nut"'));
-  const dm9Bar = g.chordViz.group.children.find((c) => c.children.some((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'));
-  ok('extended: high-fret barre renders in 3D', !!dm9Bar && !!dm9Bar.children.find((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'), { children: g.chordViz.group.children.length });
+  const dm9Svg = document.querySelector('#cp-diagram').innerHTML;
+  ok('builder: high-position chord Dm9 (fret 6) shifts the diagram window', g.state.chord.id === 'Dm9' && />3</.test(dm9Svg) && />6</.test(dm9Svg) && !dm9Svg.includes('class="nut"') && g.state.chord.frets.includes(6), { frets: g.state.chord.frets });
+
+  // library-wide sanity: every tonic × quality has a valid root-bass voicing
+  const OPEN_PCS = [4, 9, 2, 7, 11, 4];
+  const QS = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6], maj7: [0, 4, 7, 11], min7: [0, 3, 7, 10], dom7: [0, 4, 7, 10], m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9], maj9: [0, 4, 7, 11, 14], min9: [0, 3, 7, 10, 14], dom9: [0, 4, 7, 10, 14], add9: [0, 4, 7, 14], six: [0, 4, 7, 9], min6: [0, 3, 7, 9], sus2: [0, 2, 7], sus4: [0, 5, 7], dom7sus4: [0, 5, 7, 10] };
+  const ROOT_PC = { C: 0, Db: 1, D: 2, Eb: 3, E: 4, F: 5, 'F#': 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
+  const SUF = { maj: '', min: 'm', dim: 'dim', maj7: 'maj7', min7: 'm7', dom7: '7', m7b5: 'm7b5', dim7: 'dim7', maj9: 'maj9', min9: 'm9', dom9: '9', add9: 'add9', six: '6', min6: 'm6', sus2: 'sus2', sus4: 'sus4', dom7sus4: '7sus4' };
+  let libTotal = 0, libGood = 0;
+  const libBad = [];
+  for (const rid of Object.keys(ROOT_PC)) {
+    for (const [qid, ivs] of Object.entries(QS)) {
+      libTotal++;
+      const id = rid + SUF[qid];
+      const ch = g.getChord(id);
+      if (!ch) { libBad.push(id + ':none'); continue; }
+      const pcs = new Set(ivs.map((iv) => (ROOT_PC[rid] + iv) % 12));
+      const req = ivs.filter((iv) => !(qid.endsWith('9') && iv === 7)).map((iv) => (ROOT_PC[rid] + iv) % 12);
+      let minS = -1;
+      for (let i = 0; i < 6; i++) if (ch.frets[i] >= 0) { minS = i; break; }
+      const lowPc = minS >= 0 ? (OPEN_PCS[minS] + ch.frets[minS]) % 12 : -1;
+      let good = minS >= 0 && lowPc === ROOT_PC[rid] && ch.frets.every((f) => f >= -1 && f <= 12);
+      const got = new Set();
+      for (let i = 0; i < 6; i++) if (ch.frets[i] >= 0) {
+        const pc = (OPEN_PCS[i] + ch.frets[i]) % 12;
+        got.add(pc);
+        if (!pcs.has(pc)) good = false;
+      }
+      for (const r of req) if (!got.has(r)) good = false;
+      if (good) libGood++; else libBad.push(id + ':' + ch.frets.join('/'));
+    }
+  }
+  ok('builder: all 204 tonic×direction voicings are valid (root bass, chord tones, fret ≤ 12)', libTotal === 204 && libGood === 204, { libTotal, libGood, bad: libBad.slice(0, 6) });
 
   // framing with the extended mode open on desktop 1440x900
-  await wait(1100);
+  g.setBuilder('D', 'seventh');
+  g.setChord('Dm7', { quiet: true });
+  await wait(1300);
   const pEl = document.getElementById('chords-panel');
-  const ppb = pEl.offsetTop + pEl.offsetHeight;
-  const freeNow = { l: pEl.offsetLeft + pEl.offsetWidth + 14, r: W - 14, t: 64, b: H - 76 };
+  const prExt = pEl.getBoundingClientRect();
+  const freeNow = { l: Math.round(prExt.right) + 14, r: W - 14, t: 64, b: H - 76 };
   let eMinX = 1e9, eMaxX = -1e9, eMinY = 1e9, eMaxY = -1e9;
   for (const y of [-158, 820]) for (const x of [-158, 158]) for (const z of [-50, 64]) {
     const p = proj(x, y, z);
     eMinX = Math.min(eMinX, p[0]); eMaxX = Math.max(eMaxX, p[0]);
     eMinY = Math.min(eMinY, p[1]); eMaxY = Math.max(eMaxY, p[1]);
   }
-  ok('extended: panel fits viewport and guitar stays framed right of it', ppb <= H && eMinX >= freeNow.l - 2 && eMaxX <= freeNow.r + 2 && eMinY >= freeNow.t - 2 && eMaxY <= freeNow.b + 2, {
-    panelBottom: ppb, bbox: [eMinX, eMinY, eMaxX, eMaxY], free: freeNow,
+  ok('extended: panel fits the desktop viewport without inner scrolling', prExt.bottom <= H - 8 && pEl.scrollHeight <= pEl.clientHeight + 2, {
+    panelBottom: Math.round(prExt.bottom), scrollH: pEl.scrollHeight, clientH: pEl.clientHeight,
+  });
+  ok('extended: guitar stays framed right of the extended panel', eMinX >= freeNow.l - 2 && eMaxX <= freeNow.r + 2 && eMinY >= freeNow.t - 2 && eMaxY <= freeNow.b + 2, {
+    bbox: [eMinX, eMinY, eMaxX, eMaxY], free: freeNow,
   });
 
-  ok('songs: extended library lists all songs with progressions', document.querySelectorAll('#cp-songs .cp-song').length === g.SONGS.length && g.SONGS.length >= 6 && document.querySelector('.cp-song[data-song="jazz"] small').textContent === 'Dm7 · G7 · Cmaj7' && document.querySelector('.cp-song[data-song="ninths"] small').textContent === 'C9 · Dm9 · Em9 · A9');
+  // songs list: vertical grid of all songs, compact and scrollable
+  const songGrid = document.getElementById('cp-songs');
+  const gs = getComputedStyle(songGrid);
+  ok('songs: list is a vertical multi-column grid of all songs', document.querySelectorAll('#cp-songs .cp-song').length === g.SONGS.length && g.SONGS.length === 8 && gs.display === 'grid' && gs.gridTemplateColumns.split(' ').length === 4 && songGrid.scrollWidth <= songGrid.clientWidth + 1 && document.getElementById('cp-songs-count').textContent === '8', {
+    cols: gs.gridTemplateColumns, sw: songGrid.scrollWidth, cw: songGrid.clientWidth,
+  });
+  ok('songs: new example songs show progressions in Russian', document.querySelector('.cp-song[data-song="jazz"] small').textContent === 'Dm7 · G7 · Cmaj7' && document.querySelector('.cp-song[data-song="bard"] small').textContent === 'Am · Dm · E7 · A7' && document.querySelector('.cp-song[data-song="ninths"] small').textContent === 'C9 · Dm9 · Em9 · A9');
   g.toggleSong(g.SONGS.find((s2) => s2.id === 'jazz'));
   await wait(350);
   const jazzPlaying = document.querySelector('.cp-song[data-song="jazz"]').classList.contains('playing');
   const jazzChord = g.state.chord && g.state.chord.id;
   g.stopSong();
-  ok('songs: jazz song plays its progression and stops', jazzPlaying && ['Dm7', 'G7', 'Cmaj7', 'Em7', 'A7'].includes(jazzChord) && !document.querySelector('.cp-song.playing'), { jazzChord });
+  ok('songs: jazz song plays its generated progressions and stops', jazzPlaying && jazzChord === 'Dm7' && !document.querySelector('.cp-song.playing'), { jazzChord });
   g.toggleSong(g.SONGS.find((s2) => s2.id === 'blues'));
   await wait(300);
   const bluesChord = g.state.chord && g.state.chord.id;
   g.toggleSong(g.SONGS.find((s2) => s2.id === 'blues'));
   ok('songs: second click on the same song stops it', bluesChord === 'A7' && !document.querySelector('.cp-song.playing'), { bluesChord });
 
-  // RU/EN labels for new UI
+  // RU/EN labels for the builder and theory text
+  g.setBuilder('D', 'seventh');
+  g.setChord('Dm7', { quiet: true });
+  await wait(200);
   g.setLang('en');
   await wait(200);
-  ok('extended i18n: English type tabs and toggle label', document.querySelector('#cp-types .cp-type[data-type="sept"]').textContent === 'Sevenths' && document.getElementById('cp-ext-toggle').getAttribute('aria-label') === null && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I' && document.querySelector('.cp-songs-label').textContent === 'Songs');
-  g.setChord('Cmaj7', { quiet: true });
-  await wait(200);
-  ok('extended i18n: English chord title/description for extended chords', document.getElementById('cp-full').textContent === 'C major seventh' && document.getElementById('cp-desc').textContent.startsWith('A major seventh'));
+  ok('extended i18n: English directions, quality title, examples and songs', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Sevenths' && document.querySelector('#cp-types .cp-type[data-type="sus"]').textContent === 'Suspensions' && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.getElementById('cp-full').textContent === 'Minor seventh' && document.getElementById('cp-desc').textContent.startsWith('Tonic: D') && document.getElementById('cp-examples').textContent.includes('Where to hear it') && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I', {
+    full: document.getElementById('cp-full').textContent, desc: document.getElementById('cp-desc').textContent.slice(0, 40),
+  });
   g.setLang('ru');
   await wait(200);
-  ok('extended i18n: Russian labels restored', document.querySelector('#cp-types .cp-type[data-type="sept"]').textContent === 'Септаккорды' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I' && document.getElementById('cp-full').textContent.includes('септаккорд'));
+  ok('extended i18n: Russian labels restored', document.querySelector('#cp-types .cp-type[data-type="seventh"]').textContent === 'Септаккорды' && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I');
   extToggle.click();
   await wait(150);
-  ok('extended: toggle hides extended controls again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
+  ok('extended: toggle hides builder again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
   g.setChord('C', { quiet: true });
   await wait(200);
-
   g.closeChordPanel();
   await wait(300);
   const closed = await waitTilt(0);
