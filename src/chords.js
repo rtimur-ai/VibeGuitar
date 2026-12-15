@@ -1,4 +1,4 @@
-import { parseChordId, generatedChord, generatedVoicings } from './chordgen.js';
+import { parseChordId, generatedChord, generatedVoicings, chordMeta } from './chordgen.js';
 
 // Chord library for standard tuning (E A D G B E, low E = string 0).
 // frets[i]: fret for string i; 0 = open, -1 = muted.
@@ -159,7 +159,15 @@ function withBasicVoicings(basic) {
   const open = own.open ? null : (parsed ? generatedVoicings(parsed.rootId, parsed.qualityId).find((v) => v.open) : null);
   if (open) voicings.push(open);
   for (const v of closed) voicings.push(v);
-  const decorated = { ...basic, voicings, openAvailable: own.open || !!open };
+  const meta = parsed ? chordMeta(parsed.rootId, parsed.qualityId) : null;
+  const decorated = {
+    ...basic,
+    quality: parsed ? parsed.qualityId : basic.quality,
+    formula: meta ? meta.formula : basic.formula,
+    tones: meta ? meta.tones : basic.tones,
+    voicings,
+    openAvailable: own.open || !!open,
+  };
   basicVoicingCache.set(basic.id, decorated);
   return decorated;
 }
