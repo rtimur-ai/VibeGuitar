@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 100 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 106 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -33,7 +33,7 @@ npm run check        # headless Chromium: 100 проверок (нужен /usr/
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (100 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (106 проверок). |
 
 ## Версионирование инструмента
 
@@ -85,6 +85,12 @@ npm run check        # headless Chromium: 100 проверок (нужен /usr/
   обновляет `#fp-readout`. `state.lastFret` хранит последнюю ноту.
   `fretFromY` использует `Math.ceil` по непрерывному номеру лада: область между
   порожками k-1 и k — это лад k (иначе клик по центру ячейки давал k-1).
+  Зона открытой струны широкая: `local.y <= FRET_OPEN_ZONE_MAX_Y` (2.5 мм за
+  порожком), сам порожек (`id === 'nut'`) и ~14 мм головки позади порожка;
+  в `pointerup` для fretsOpen в хит-листе допускаются `string/fretboard/nut/headstock`.
+  В `fretviz.js` при `fret === 0` `cellFor(0)` возвращает `null` (клетка лада не
+  рисуется), маркер ставится у порожка на `y = -12` с кольцом в плоскости струны;
+  для `fret >= 1` — рамка ячейки и точка в центре лада.
 - `playerPose` (`'chords' | 'frets'`) выбирает позу в `applyChordPose()`;
   оба режима занимают один слот камеры (`savedCam`, `savedMaxDist`), поэтому
   при переключении между ними `close*({ restoreCamera: false, skipPose: true })`
@@ -118,7 +124,10 @@ npm run check        # headless Chromium: 100 проверок (нужен /usr/
   управляет `applySmash`.
 - Номера пальцев на 3D-маркерах билбордятся к камере (`faceCamera` в
   `src/chordviz.js`, вызывается из `update(dt, time, camera)`): без этого
-  после наклона гитары цифры читались бы с ребра.
+  после наклона гитары цифры читались бы с ребра. Текстура цифры — заполненный
+  золотой круг с светлой обводкой и тёмной цифрой (`makeDigitTexture`, canvas
+  128×128), плоскость бейджа 10.5 мм, `renderOrder = 5`, вынесена вперёд точки/баррэ;
+  держите её крупной и контрастной, иначе цифры тонут на 3D-модели.
 
 ## Библиотека аккордов: система с фильтрами (расширенный режим)
 

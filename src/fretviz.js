@@ -69,9 +69,10 @@ export function createFretViz({ guitar, D, P }) {
     return scale * (1 - Math.pow(2, -n / 12));
   }
   function cellFor(fret) {
-    const f = Math.max(1, fret);
+    if (fret <= 0) return null;
+    const f = fret;
     const y1 = fretY(f);
-    const y0 = fret <= 1 ? 0 : fretY(f - 1);
+    const y0 = f <= 1 ? 0 : fretY(f - 1);
     return { y0, y1, cy: (y0 + y1) / 2, h: Math.max(6, y1 - y0 - 2) };
   }
   function stringPoint(i, y) {
@@ -90,26 +91,36 @@ export function createFretViz({ guitar, D, P }) {
     current = null;
   }
 
+  const OPEN_MARKER_Y = -12;
+
   function setMark(stringIdx, fret, note) {
     clear();
+    const open = fret === 0;
     const cell = cellFor(fret);
     const g = new THREE.Group();
-    const w = fretboardWidth(Math.max(1, cell.cy)) * 0.98;
-    const bar = new THREE.Mesh(new THREE.PlaneGeometry(w, cell.h), matCell);
-    bar.position.set(0, cell.cy, fbTop + 0.35);
-    g.add(bar);
-    const py = fret === 0 ? Math.min(fretY(1) * 0.5, 18) : cell.cy;
+    let bar = null;
+    if (cell) {
+      const w = fretboardWidth(cell.cy) * 0.98;
+      bar = new THREE.Mesh(new THREE.PlaneGeometry(w, cell.h), matCell);
+      bar.position.set(0, cell.cy, fbTop + 0.35);
+      g.add(bar);
+    }
+    const py = open ? OPEN_MARKER_Y : cell.cy;
     const p = stringPoint(stringIdx, py);
     const dot = new THREE.Mesh(dotGeo, matDot);
     dot.position.set(p.x, py, p.z + 3.6);
     const ring = new THREE.Mesh(ringGeo, matRing);
-    ring.position.set(p.x, py, fbTop + 1.1);
+    if (open) ring.position.set(p.x, py, p.z + 2.2);
+    else ring.position.set(p.x, py, fbTop + 1.1);
     const label = new THREE.Mesh(labelGeo, noteMat(note));
     label.position.set(p.x, py, p.z + 8.2);
     label.renderOrder = 5;
     g.add(dot, ring, label);
     group.add(g);
-    current = { group: g, stringIdx, fret, note, dot, ring, label, t: 0 };
+    current = {
+      group: g, stringIdx, fret, note, dot, ring, label, t: 0,
+      open, cell, bar,
+    };
     dot.scale.setScalar(0.001);
     label.scale.setScalar(0.001);
   }

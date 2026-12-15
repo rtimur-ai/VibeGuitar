@@ -165,6 +165,18 @@ const result = await page.evaluate(async (pkgVersion) => {
     await wait(250);
   }
   ok('chords: finger numbers are billboarded to the camera', !!label4 && billboardDot > 0.99, { dot: +billboardDot.toFixed(4) });
+  const badgeInfo = label4 && (() => {
+    const img = label4.material.map.image;
+    const ctx = img.getContext('2d');
+    const center = ctx.getImageData(64, 64, 1, 1).data;
+    const corner = ctx.getImageData(2, 2, 1, 1).data;
+    return {
+      w: img.width, h: img.height, size: label4.geometry.parameters.width,
+      order: label4.renderOrder, centerA: center[3], cornerA: corner[3],
+      z: +label4.position.z.toFixed(1), dotZ: +dot4.position.z.toFixed(1),
+    };
+  })();
+  ok('chords: finger badges are filled, outlined 128px circles larger than the dot and drawn above it', !!badgeInfo && badgeInfo.w === 128 && badgeInfo.h === 128 && badgeInfo.size >= 10 && badgeInfo.order >= 5 && badgeInfo.centerA === 255 && badgeInfo.cornerA === 0 && badgeInfo.z > badgeInfo.dotZ + 2, badgeInfo);
   const lowMP = proj(P.nutXs[0], 5, 60), highMP = proj(P.nutXs[5], 5, 60);
   ok('chords: 3D markers follow the low-E-bottom order', lowMP[1] > highMP[1], { low: lowMP, high: highMP });
 
@@ -573,6 +585,41 @@ const result = await page.evaluate(async (pkgVersion) => {
   const markP = g.fretViz.current && g.fretViz.current.dot.position;
   const strP = g.fretViz.stringPoint(1, g.fretViz.cellFor(3).cy);
   ok('frets: highlight sits on the pressed string/fret cell', !!markP && Math.abs(markP.x - strP.x) < 1.5 && Math.abs(markP.y - strP.y) < 1.5);
+  ok('frets: fretted mark highlights the cell and keeps the dot in its centre', !!g.fretViz.current.bar && !!g.fretViz.current.cell && g.fretViz.current.dot.position.y === g.fretViz.cellFor(3).cy, {
+    y: g.fretViz.current.dot.position.y, cy: g.fretViz.cellFor(3).cy,
+  });
+  // Open-string clicks: every string near the nut opens the right string.
+  const openClicks = [];
+  for (let s = 0; s < 6; s++) {
+    const q = g.fretViz.stringPoint(s, 1);
+    g.guitar.localToWorld(q); q.project(g.camera);
+    fire3d((q.x * 0.5 + 0.5) * W, (-q.y * 0.5 + 0.5) * H);
+    await wait(90);
+    openClicks.push({
+      want: s,
+      got: g.state.lastFret && g.state.lastFret.stringIdx,
+      fret: g.state.lastFret && g.state.lastFret.fret,
+    });
+  }
+  ok('frets: clicking just in front of the nut opens each of the six strings', openClicks.every((c) => c.got === c.want && c.fret === 0), { openClicks });
+  // Clicking the nut itself also opens the nearest string.
+  const nutQ = new V(P.nutXs[2], -1.2, 58);
+  g.guitar.updateMatrixWorld(true);
+  g.guitar.localToWorld(nutQ); nutQ.project(g.camera);
+  fire3d((nutQ.x * 0.5 + 0.5) * W, (-nutQ.y * 0.5 + 0.5) * H);
+  await wait(120);
+  ok('frets: clicking the nut plays an open string', g.state.lastFret && g.state.lastFret.fret === 0 && g.state.lastFret.stringIdx === 2, { mark: g.state.lastFret });
+  const openMark = g.fretViz.current;
+  ok('frets: open-string mark has no fret-1 cell and sits at the nut ring', !!openMark && openMark.fret === 0 && openMark.open && openMark.cell === null && openMark.bar === null && openMark.dot.position.y < 0 && Math.abs(openMark.dot.position.y - g.fretViz.cellFor(1).cy) > 10 && openMark.group.children.length === 3, {
+    y: openMark && openMark.dot.position.y, firstFretCy: +g.fretViz.cellFor(1).cy.toFixed(1), kids: openMark && openMark.group.children.length,
+  });
+  // A click in the first fret must still produce fret 1, not open.
+  const fret1Q = g.fretViz.stringPoint(4, g.fretViz.cellFor(1).cy);
+  g.guitar.updateMatrixWorld(true);
+  g.guitar.localToWorld(fret1Q); fret1Q.project(g.camera);
+  fire3d((fret1Q.x * 0.5 + 0.5) * W, (-fret1Q.y * 0.5 + 0.5) * H);
+  await wait(120);
+  ok('frets: clicking the middle of fret 1 still selects fret 1', g.state.lastFret && g.state.lastFret.stringIdx === 4 && g.state.lastFret.fret === 1 && !!g.fretViz.current.bar && g.fretViz.current.dot.position.y === g.fretViz.cellFor(1).cy, { mark: g.state.lastFret });
   g.closeFretPlay();
   await wait(300);
   const fretClosed = await waitTilt(0);
