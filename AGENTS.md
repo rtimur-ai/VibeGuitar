@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 113 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 114 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -33,7 +33,7 @@ npm run check        # headless Chromium: 113 проверок (нужен /usr/
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (113 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (114 проверок). |
 
 ## Версионирование инструмента
 
@@ -68,11 +68,12 @@ npm run check        # headless Chromium: 113 проверок (нужен /usr/
 - Любой код, который читает/пишет мировые координаты (пикинг, разрушение),
   обязан вызывать `guitar.updateMatrixWorld(true)` и пересчитывать
   `_invGuitar.copy(guitar.matrixWorld).invert()` после изменения позы.
-- **Колки в игровых режимах.** В `state.chordsOpen || state.fretsOpen` клик по
-  колку не начинает `tunerDrag`, не вызывает `selectPart('tuners')` и не двигает
-  камеру/не блокирует `controls` (проверка в `pointerdown` и страховка в
-  `endTunerDrag`); вне этих режимов короткий тап по колку по-прежнему выбирает
-  деталь `tuners`.
+- **Колки в игровых режимах.** В `state.chordsOpen || state.fretsOpen` колок
+  по-прежнему можно тянуть (`tunerDrag` крутит и настраивает струну, на время
+  перетаскивания `controls.enabled = false` и затем восстанавливается), но
+  короткий тап по колку не вызывает `selectPart('tuners')` и не двигает камеру
+  (страховка в `endTunerDrag`); вне этих режимов тап по колку выбирает деталь
+  `tuners`.
 
 ## Режим аккордов и игра по ладам: поворот в горизонталь «как у игрока»
 

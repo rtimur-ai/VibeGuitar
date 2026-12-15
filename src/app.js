@@ -778,7 +778,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   downInfo = { x: e.clientX, y: e.clientY, t: performance.now() };
   const hits = pickAt(e);
   const t = tunerFromHits(hits);
-  if (t && !state.cutaway && !state.chordsOpen && !state.fretsOpen) {
+  if (t && !state.cutaway) {
     // start turning a tuner: drag up = tighten (pitch up), drag down = loosen
     tunerDrag = {
       strIdx: t.strIdx,

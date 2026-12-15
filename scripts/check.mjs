@@ -556,9 +556,31 @@ const result = await page.evaluate(async (pkgVersion) => {
   const tunerSelBefore = g.state.selected;
   const tunerCamBefore = g.camera.position.clone();
   await clickTuner();
-  ok('chords: clicking a tuner in chords mode does not select it, move the camera or disable orbit controls', g.state.chordsOpen && g.state.selected === tunerSelBefore && g.camera.position.distanceTo(tunerCamBefore) < 2 && g.controls.enabled === true, {
+  ok('chords: tapping a tuner in chords mode does not select it, move the camera or disable orbit controls', g.state.chordsOpen && g.state.selected === tunerSelBefore && g.camera.position.distanceTo(tunerCamBefore) < 2 && g.controls.enabled === true, {
     selected: g.state.selected, moved: +g.camera.position.distanceTo(tunerCamBefore).toFixed(1), enabled: g.controls.enabled,
   });
+  // dragging a tuner still works in chords mode and rotates/tunes the string
+  const tunerStrIdx = P.tunerButtons[0].strIdx;
+  g.setTunerCents(tunerStrIdx, 0);
+  g.state.tunerAngle[tunerStrIdx] = 0;
+  {
+    g.guitar.updateMatrixWorld(true);
+    const q = new V();
+    tunerHit.getWorldPosition(q);
+    q.project(g.camera);
+    const tx = (q.x * 0.5 + 0.5) * W, ty = (-q.y * 0.5 + 0.5) * H;
+    const cv = document.querySelector('#canvas-host canvas');
+    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: tx, clientY: ty, pointerId: 2, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2, button: 0 }));
+    await wait(200);
+    const tuned = g.state.tuningCents[tunerStrIdx], angle = g.state.tunerAngle[tunerStrIdx];
+    g.setTunerCents(tunerStrIdx, 0);
+    g.state.tunerAngle[tunerStrIdx] = 0;
+    ok('chords: dragging a tuner in chords mode rotates it and changes tuning', Math.abs(tuned) > 20 && Math.abs(angle) > 0.05 && g.controls.enabled === true && g.state.selected === tunerSelBefore, {
+      tuned: +tuned.toFixed(1), angle: +angle.toFixed(3), enabled: g.controls.enabled,
+    });
+  }
   const selBefore = g.state.selected;
   const camModeBefore = g.camera.position.clone();
   clickLocal(0, 500, 60);
