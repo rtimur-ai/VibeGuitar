@@ -168,10 +168,12 @@ const result = await page.evaluate(async () => {
   // --- Extended mode: chord builder (tonic × construction direction) -------
   const extToggle = document.getElementById('cp-ext-toggle');
   const extBox = document.getElementById('cp-ext');
-  ok('extended: mode is off and builder is hidden by default', !g.state.chordsExtended && extBox.hidden && extToggle.getAttribute('aria-pressed') === 'false');
+  ok('extended: mode is off and builder is hidden by default', !g.state.chordsExtended && extBox.hidden && extToggle.getAttribute('aria-pressed') === 'false' && getComputedStyle(extBox).display === 'none');
   extToggle.click();
   await wait(200);
-  ok('extended: toggle reveals chord builder', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true');
+  ok('extended: toggle reveals chord builder (visible, not just un-hidden)', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true' && getComputedStyle(extBox).display !== 'none' && extBox.getBoundingClientRect().height > 60, {
+    display: getComputedStyle(extBox).display, h: Math.round(extBox.getBoundingClientRect().height),
+  });
   const tonicBtns = [...document.querySelectorAll('#cp-tonics .cp-tonic')];
   const dirBtns = [...document.querySelectorAll('#cp-types .cp-type')];
   ok('builder: twelve tonics are listed', tonicBtns.length === 12 && tonicBtns.map((b) => b.dataset.root).join(',') === 'C,Db,D,Eb,E,F,F#,G,Ab,A,Bb,B', { roots: tonicBtns.map((b) => b.dataset.root) });
@@ -201,25 +203,27 @@ const result = await page.evaluate(async () => {
   ok('builder: selecting generated Dm7 updates state, theory title and diagram', g.state.chord && g.state.chord.id === 'Dm7' && g.state.chord.generated && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent === 'Малый минорный септаккорд' && document.getElementById('cp-desc').textContent.includes('1–♭3–5–♭7') && document.getElementById('cp-facts').textContent.includes('D F A C'), {
     title: document.getElementById('cp-full').textContent,
   });
-  const dm7Dot = g.chordViz.group.children[3] && g.chordViz.group.children[3].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
-  const dm7Str = g.chordViz.stringPoint(3, g.chordViz.fretCenterY(2));
-  ok('builder: 3D marker for Dm7 sits on the G string, 2nd fret', !!dm7Dot && Math.abs(dm7Dot.position.x - dm7Str.x) < 2 && Math.abs(dm7Dot.position.y - dm7Str.y) < 2, {
+  // Dm7 generated as a movable 4-string shape: x 5 7 5 6 x
+  ok('builder: generated Dm7 is a closed movable shape (no open strings, span ≤ 3)', g.state.chord.frets.join(',') === '-1,5,7,5,6,-1' && !g.state.chord.frets.includes(0) && g.state.chord.barre === 0, { frets: g.state.chord.frets });
+  const dm7Dot = g.chordViz.group.children[2] && g.chordViz.group.children[2].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
+  const dm7Str = g.chordViz.stringPoint(2, g.chordViz.fretCenterY(7));
+  ok('builder: 3D marker for Dm7 sits on the D string, 7th fret', !!dm7Dot && Math.abs(dm7Dot.position.x - dm7Str.x) < 2 && Math.abs(dm7Dot.position.y - dm7Str.y) < 2, {
     dot: dm7Dot ? [Math.round(dm7Dot.position.x), Math.round(dm7Dot.position.y)] : null,
   });
   ok('builder: generated chord shows music examples ("Where to hear it")', !document.getElementById('cp-examples').hidden && document.getElementById('cp-examples').textContent.includes('So What') && document.getElementById('cp-examples').textContent.includes('Где услышать'));
 
   // high-position generated chord: diagram window shifts, barre renders
-  g.setBuilder('F#', 'triad');
-  g.setChord('F#m', { quiet: true });
+  g.setBuilder('F', 'seventh');
+  g.setChord('Fm7', { quiet: true });
   await wait(300);
   const fsmSvg = document.querySelector('#cp-diagram').innerHTML;
   const fsmBar = g.chordViz.group.children.find((c) => c.children.some((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'));
-  ok('builder: barre chord F#m renders barre in SVG and 3D', g.state.chord.id === 'F#m' && fsmSvg.includes('class="barre"') && !!fsmBar, { children: g.chordViz.group.children.length });
+  ok('builder: barre chord Fm7 renders a barre restricted to its 4 strings in SVG and 3D', g.state.chord.id === 'Fm7' && fsmSvg.includes('class="barre"') && !!fsmBar && g.state.chord.barreSpan.join(',') === '0,3', { frets: g.state.chord.frets, span: g.state.chord.barreSpan });
   g.setBuilder('D', 'ninth');
   g.setChord('Dm9', { quiet: true });
   await wait(300);
   const dm9Svg = document.querySelector('#cp-diagram').innerHTML;
-  ok('builder: high-position chord Dm9 (fret 6) shifts the diagram window', g.state.chord.id === 'Dm9' && />3</.test(dm9Svg) && />6</.test(dm9Svg) && !dm9Svg.includes('class="nut"') && g.state.chord.frets.includes(6), { frets: g.state.chord.frets });
+  ok('builder: high-position chord Dm9 (frets 3–5) shifts the diagram window', g.state.chord.id === 'Dm9' && g.state.chord.frets.join(',') === '-1,5,3,5,5,-1' && />2</.test(dm9Svg) && />5</.test(dm9Svg) && !dm9Svg.includes('class="nut"') && !g.state.chord.frets.includes(0), { frets: g.state.chord.frets });
 
   // library-wide sanity: every tonic × quality has a valid root-bass voicing
   const OPEN_PCS = [4, 9, 2, 7, 11, 4];
@@ -230,8 +234,9 @@ const result = await page.evaluate(async () => {
   const libBad = [];
   for (const rid of Object.keys(ROOT_PC)) {
     for (const [qid, ivs] of Object.entries(QS)) {
-      libTotal++;
       const id = rid + SUF[qid];
+      if (g.BASIC_CHORDS.some((c) => c.id === id)) continue;
+      libTotal++;
       const ch = g.getChord(id);
       if (!ch) { libBad.push(id + ':none'); continue; }
       const pcs = new Set(ivs.map((iv) => (ROOT_PC[rid] + iv) % 12));
@@ -239,7 +244,9 @@ const result = await page.evaluate(async () => {
       let minS = -1;
       for (let i = 0; i < 6; i++) if (ch.frets[i] >= 0) { minS = i; break; }
       const lowPc = minS >= 0 ? (OPEN_PCS[minS] + ch.frets[minS]) % 12 : -1;
-      let good = minS >= 0 && lowPc === ROOT_PC[rid] && ch.frets.every((f) => f >= -1 && f <= 12);
+      const soundingFrets = ch.frets.filter((f) => f >= 0);
+      const span = Math.max(...soundingFrets) - Math.min(...soundingFrets);
+      let good = minS >= 0 && lowPc === ROOT_PC[rid] && ch.frets.every((f) => f >= -1 && f <= 12) && !ch.frets.includes(0) && span <= 3;
       const got = new Set();
       for (let i = 0; i < 6; i++) if (ch.frets[i] >= 0) {
         const pc = (OPEN_PCS[i] + ch.frets[i]) % 12;
@@ -250,7 +257,7 @@ const result = await page.evaluate(async () => {
       if (good) libGood++; else libBad.push(id + ':' + ch.frets.join('/'));
     }
   }
-  ok('builder: all 204 tonic×direction voicings are valid (root bass, chord tones, fret ≤ 12)', libTotal === 204 && libGood === 204, { libTotal, libGood, bad: libBad.slice(0, 6) });
+  ok('builder: all 204 voicings are movable (no open strings, span ≤ 3, root bass, chord tones, fret ≤ 12)', libTotal === 195 && libGood === 195, { libTotal, libGood, bad: libBad.slice(0, 6) });
 
   // framing with the extended mode open on desktop 1440x900
   g.setBuilder('D', 'seventh');

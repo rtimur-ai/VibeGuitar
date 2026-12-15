@@ -1163,7 +1163,7 @@ function syncChordUI() {
       : lc.desc;
     cpFull.title = generated ? t('chords.voicingAuto') : '';
     const facts = generated
-      ? [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel]]
+      ? [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel], [t('chords.voicing'), t('chords.movable')]]
       : (lc.facts || []);
     cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
     if (cpExamples) {

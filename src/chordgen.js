@@ -166,8 +166,9 @@ function assignFingers(frets) {
 }
 
 // ---------------------------------------------------------------------------
-// Voicing search: root in the bass, contiguous sounding strings, all chord
-// tones (the fifth may be omitted in ninth chords), span ≤ 4 frets.
+// Voicing search: movable jazz-style shapes — no open strings, root in the
+// bass, contiguous strings, all chord tones (the fifth may be omitted in
+// ninth chords), fret span ≤ 3 (four frets inclusive, within a normal hand).
 // ---------------------------------------------------------------------------
 function findVoicing(rootPc, quality) {
   const pcs = quality.intervals.map((iv) => (rootPc + iv) % 12);
@@ -179,58 +180,57 @@ function findVoicing(rootPc, quality) {
   let best = null;
   let bestScore = -Infinity;
 
-  const bassFrets = [];
-  for (let f = 0; f <= MAX_FRET; f++) if ((OPEN_PC[0] + f) % 12 === rootPc) bassFrets.push(f);
-
   for (let b = 0; b <= 3; b++) {
-    for (let fb = 0; fb <= Math.min(MAX_FRET, 9); fb++) {
+    for (let fb = 1; fb <= 9; fb++) {
       if ((OPEN_PC[b] + fb) % 12 !== rootPc) continue;
-      // strings below the bass are muted; try every possible last sounding string
-      for (let e = Math.max(b + 3, 3); e <= 5; e++) {
+      // strings below the bass are muted; choose the last sounding string
+      for (let e = b + 3; e <= 5; e++) {
         const count = e - b + 1;
-        if (count < 4) continue;
         const frets = [-1, -1, -1, -1, -1, -1];
         frets[b] = fb;
         const cands = [];
         for (let s = b + 1; s <= e; s++) {
           const list = [];
-          for (let f = 0; f <= MAX_FRET; f++) {
+          // movable shapes only: no open strings
+          for (let f = 1; f <= MAX_FRET; f++) {
             if (allPcs.has((OPEN_PC[s] + f) % 12)) list.push(f);
           }
           cands.push(list);
         }
         const rec = (k, minF, maxF) => {
           if (k === cands.length) {
-            // evaluate
             const set = new Set();
             for (let s = b; s <= e; s++) set.add((OPEN_PC[s] + frets[s]) % 12);
             for (const req of required) if (!set.has(req)) return;
             const span = maxF - minF;
-            if (maxF > 0 && span > MAX_SPAN) return;
+            if (span > MAX_SPAN - 1) return; // difference of 3 frets = 4 frets inclusive
             const fa = assignFingers(frets);
             if (!fa) return;
             let score = 0;
-            const sounding = count;
-            score += sounding * 26;
-            score -= fb * 16;
-            score -= (b === 0 ? 0 : b === 1 ? 2 : b === 2 ? 8 : 14);
-            let opens = 0, fsum = 0, fmax = 0;
+            // jazz shell voicings favour four-string grips
+            score += count === 4 ? 30 : count === 5 ? 12 : -22;
+            score -= fb * 2.5;
+            score -= (b === 1 ? 0 : b === 0 ? 2 : b === 2 ? 10 : 22);
+            // strongly prefer a 3-fret reach (span ≤ 2); 4 frets (span 3) only as a fallback
+            score += (span <= 0 ? 24 : span === 1 ? 20 : span === 2 ? 16 : -90);
+            score -= (fa.used || 0) * 2;
+            score -= fa.barre ? 6 : 0;
+            let fsum = 0, fmax = 0;
             for (let s = b; s <= e; s++) {
               const f = frets[s];
-              if (f === 0) opens++;
-              else { fsum += f; fmax = Math.max(fmax, f); }
+              fsum += f;
+              fmax = Math.max(fmax, f);
             }
-            score += opens * 10;
-            score -= fsum * 1.6;
-            score -= fmax * 1.2;
-            score -= (fa.used || 0) * 1.5;
-            if (optionalPc !== null && !set.has(optionalPc)) score -= 14;
-            // root doubling is desirable
+            score -= fsum * 0.6;
+            score -= fmax * 1.4;
+            if (optionalPc !== null && !set.has(optionalPc)) score -= 16;
             let rootCount = 0;
             for (let s = b; s <= e; s++) if ((OPEN_PC[s] + frets[s]) % 12 === rootPc) rootCount++;
-            score += (rootCount - 1) * 5;
-            // slight preference for not skipping the fifth in triads/sevenths (already required)
-            if (fmax > 7) score -= (fmax - 7) * 4;
+            score += (rootCount - 1) * 4;
+            // prefer shapes whose top string carries the 3rd/7th/9th (jazz colour tones)
+            const topPc = (OPEN_PC[e] + frets[e]) % 12;
+            const colour = pcsWithDegree.filter((p) => [3, 7, 9].includes(p.deg) || p.deg === 4 || p.deg === 2 || p.deg === 6).map((p) => p.pc);
+            if (colour.includes(topPc)) score += 4;
             if (!best || score > bestScore) {
               best = { frets: frets.slice(), fingers: fa.fingers, barre: fa.barre, barreSpan: fa.span };
               bestScore = score;
@@ -240,13 +240,13 @@ function findVoicing(rootPc, quality) {
           const s = b + 1 + k;
           for (const f of cands[k]) {
             frets[s] = f;
-            const nMin = f > 0 ? (minF === 0 ? f : Math.min(minF, f)) : minF;
-            const nMax = f > 0 ? Math.max(maxF, f) : maxF;
-            if (nMax > 0 && nMin > 0 && nMax - nMin > MAX_SPAN) continue;
+            const nMin = Math.min(minF, f);
+            const nMax = Math.max(maxF, f);
+            if (nMax - nMin > MAX_SPAN - 1) continue;
             rec(k + 1, nMin, nMax);
           }
         };
-        rec(0, fb > 0 ? fb : 0, fb > 0 ? fb : 0);
+        rec(0, fb, fb);
       }
     }
   }

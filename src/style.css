@@ -481,6 +481,7 @@ body.chords-open .views { opacity: 0.25; pointer-events: none; }
 .cp-ext-toggle[aria-pressed="true"] { border-color: rgba(226,176,106,0.7); color: var(--accent); background: rgba(60,43,24,0.6); }
 .cp-ext-toggle[aria-pressed="true"] .cp-ext-dot { background: var(--accent); box-shadow: 0 0 8px rgba(226,176,106,0.8); }
 .cp-ext { margin-bottom: 14px; display: flex; flex-direction: column; gap: 9px; }
+.cp-ext[hidden] { display: none; }
 .cp-row { display: flex; align-items: flex-start; gap: 9px; }
 .cp-row-label {
   flex: none; width: 82px; padding-top: 7px;

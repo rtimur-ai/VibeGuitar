@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 60 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 61 проверка (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -32,7 +32,7 @@ npm run check        # headless Chromium: 60 проверок (нужен /usr/b
 | `src/chordgen.js` | Музыкальная теория для конструктора: `ROOTS` (12 тоник), `CHORD_DIRECTIONS` (5 направлений) и `CHORD_QUALITIES` (17 качеств: трезвучия, септаккорды, нонаккорды, add/sus), построение нот по ступеням, автоподбор аппликатур `generatedChord(root, quality)` для стандартного строя, тексты `QUALITY_TEXT`/`DIRECTION_TEXT` и примеры `QUALITY_EXAMPLES`/`BASIC_EXAMPLES`. |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (60 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (61 проверка). |
 
 ## Соглашения по координатам модели
 
@@ -118,13 +118,23 @@ npm run check        # headless Chromium: 60 проверок (нужен /usr/b
   `ninth` (maj9, 9, m9 — квинта может опускаться), `add` (add9, 6, m6),
   `sus` (sus2, sus4, 7sus4). Итого `12 × 17 = 204` аккорда; id = `root + suffix`
   (`Dm7`, `Ebmaj9`, `F#sus4`, `Bdim7`).
-- `generatedChord(rootId, qualityId)` ищет аппликатуру перебором: бас — тоника
-  (`bass = 0..3`), звучащие струны подряд, все ступени аккорда (кроме 5-й у
-  нонаккордов), растяжка ≤ 4 лада, лад ≤ 12. Скоринг предпочитает открытые
-  струны, меньший бас и низкую позицию. Пальцы назначаются `assignFingers()`:
-  без баррэ до 4 пальцев; баррэ — только классической формы (остальные пальцы
-  выше порожка баррэ) и только если без него не хватает пальцев (или оно
-  экономит пальцы). Результат кэшируется по id.
+- `generatedChord(rootId, qualityId)` ищет **подвижную джазовую форму** перебором:
+  бас — тоника (`bass = 0..3`, лад баса 1..9), звучащие струны подряд, **без
+  открытых струн** (`frets > 0` или `-1`), все ступени аккорда (кроме 5-й у
+  нонаккордов), растяжка ≤ 3 ладов разницы (4 лада включительно). Сильный
+  приоритет у растяжки ≤ 2 (3 лада включительно: оценка −90 за разницу 3);
+  форма в 4 лада остаётся только как fallback для 15 аккордов, где иначе
+  никак (`Cadd9, Dbadd9, Dadd9, D6, Dsus4, D7sus4, Ebadd9, Ebsus4, Eb7sus4,
+  Eadd9, Esus4, E7sus4, Gsus2, Absus2, Asus2`). Скоринг также предпочитает
+  4-струнные «оболочки» (count === 4 → +30), низкую позицию и цветные тоны
+  сверху (3/7/9), поэтому получаются формы вида `Dm7 = x 5 7 5 6 x`,
+  `G7 = 3 5 3 4 x x`, `Dm9 = x 5 3 5 5 x`, `Cmaj7 = x 3 5 4 5 x` — их легко
+  транспонировать по грифу. Пальцы назначает `assignFingers()`: без баррэ до
+  4 пальцев; баррэ — только классической формы (остальные пальцы выше порожка
+  баррэ) и только если без него не хватает пальцев (или оно экономит пальцы).
+  Результат кэшируется по id. Сгенерированные формы проверяются в
+  `scripts/check.mjs` (195 не-базовых аккордов: нет открытых струн, растяжка
+  ≤ 3, бас = тоника, только ступени аккорда, лад ≤ 12).
 - `getChord(id)` в `chords.js` сначала ищет базовый аккорд, иначе `parseChordId`
   → `generatedChord`. Сгенерированный аккорд имеет `generated: true`, `root`,
   `quality`, `direction`, `formula: '1–♭3–5–♭7'`, `tones: ['D','F','A','C']`,
@@ -154,14 +164,19 @@ npm run check        # headless Chromium: 60 проверок (нужен /usr/b
   `max-height` + `overflow-y: auto` на десктопе, счётчик `#cp-songs-count`.
   При проигрывании расширенного аккорда, если режим открыт, конструктор
   переключается на его тонику/направление.
+- **Грабля с `hidden`:** у `.cp-ext` в CSS задан `display: flex`, который
+  перекрывает браузерный `[hidden] { display: none }` — обязательно держите
+  правило `.cp-ext[hidden] { display: none; }` (иначе кнопка «Расширенные»
+  переключает состояние, но блок визуально не меняется). В `check.mjs` это
+  проверяется через `getComputedStyle(extBox).display` и высоту блока.
 - Вёрстка: у `.chords-panel` `max-height: calc(100vh - 106px)` и внутренний скролл;
   в `.chords-panel.extended` уменьшены отступы/заголовок/чипы, чтобы панель
   целиком влезала в 1440×900 без прокрутки. На ≤860px панель — нижний лист
   (56vh, скроллится сама), на ландшафте ≤1000×520 — левая колонка со скроллом.
 - i18n-ключи (`ui`): `chords.builderAria`, `chords.tonic`, `chords.direction`,
   `chords.typeAria`, `chords.chordAria`, `chords.songsAria`, `chords.songsExamples`,
-  `chords.examples`, `chords.formula`, `chords.tones`, `chords.voicingAuto`,
-  `chords.extTitle`. Примеры названий песен — латиницей (не переводятся),
+  `chords.examples`, `chords.formula`, `chords.tones`, `chords.voicing`,
+  `chords.movable`, `chords.voicingAuto`, `chords.extTitle`. Примеры названий песен — латиницей (не переводятся),
   подписи исполнителей/описания — в `examples` обоих словарей.
 
 ## Грабли и выученные уроки
