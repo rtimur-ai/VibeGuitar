@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Classica — интерактивная анатомия классической гитары</title>
+<meta name="description" content="Интерактивная 3D-страница о том, как устроена и как звучит классическая гитара.">
+<style>
+/*FONTS*/
+/*CSS*/
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="canvas-host"></div>
+  </div>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#e2b06a" stroke-width="1.2" stroke-linecap="round">
+          <circle cx="12" cy="15.5" r="4.2"/><path d="M12 11.3V1.6"/><path d="M8.3 15.7h7.4"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <b>Classica</b>
+        <span>анатомия звука</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="pill-btn" data-action="rotate" aria-pressed="true" title="Автовращение (R)">
+        <span class="dot"></span><span class="lbl">Вращение</span>
+      </button>
+      <button class="pill-btn" data-action="cutaway" aria-pressed="false" title="Снять верхнюю деку (C)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5" opacity=".45"/></svg>
+        <span class="lbl">Разрез</span>
+      </button>
+      <button class="pill-btn" data-action="chords" aria-pressed="false" title="Аккорды и песни (A–L)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/><circle cx="17" cy="17" r="2.2"/><path d="M9.2 7h5.6M7 9.2v5.6M17 9.2v5.6M9.2 17h5.6"/></svg>
+        <span class="lbl">Аккорды</span>
+      </button>
+      <div class="smash-group" role="group" aria-label="Механика разрушения">
+        <span class="smash-label">Разрушить</span>
+        <button class="smash-btn" data-smash="1" title="Пустить трещины по деке">Трещины</button>
+        <button class="smash-btn" data-smash="2" title="Разбить верхнюю деку и сорвать подставку">Разбить</button>
+        <button class="smash-btn smash-hard" data-smash="3" title="Разнести гитару в щепки">В щепки</button>
+        <button class="smash-btn smash-reset" data-smash="0" title="Собрать гитару заново" aria-label="Собрать заново">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div id="hotspots"></div>
+
+  <aside class="panel" id="panel">
+    <div class="panel-top">
+      <span class="eyebrow" id="panel-eyebrow"></span>
+      <span class="panel-index" id="panel-index"></span>
+    </div>
+    <h2 id="panel-title"></h2>
+    <p id="panel-text"></p>
+    <div class="facts" id="panel-facts"></div>
+  </aside>
+
+  <aside class="chords-panel" id="chords-panel" aria-hidden="true">
+    <div class="cp-head">
+      <div>
+        <span class="eyebrow">Аккорды</span>
+        <h2 id="cp-title"><span id="cp-name"></span><small id="cp-full"></small></h2>
+      </div>
+      <button class="cp-close" id="cp-close" type="button" title="Закрыть (Esc)" aria-label="Закрыть аккорды">×</button>
+    </div>
+    <div class="cp-chips" id="cp-chips" role="tablist" aria-label="Выбрать аккорд"></div>
+    <div class="cp-main">
+      <div class="cp-diagram" id="cp-diagram"></div>
+      <div class="cp-info">
+        <p class="cp-desc" id="cp-desc"></p>
+        <div class="cp-facts" id="cp-facts"></div>
+      </div>
+    </div>
+    <div class="cp-foot">
+      <button class="cp-strum" id="cp-strum" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><path d="M8 7l-4 5 4 5"/></svg>
+        <span>Сыграть</span>
+      </button>
+      <div class="cp-songs" id="cp-songs"></div>
+    </div>
+    <div class="cp-hint"><kbd>A</kbd>–<kbd>L</kbd> аккорды по буквам · <kbd>1</kbd>–<kbd>6</kbd> струны · <kbd>Esc</kbd> закрыть</div>
+  </aside>
+
+  <div class="views" aria-label="Ракурсы">
+    <div class="views-label">Ракурс</div>
+    <button class="view-btn" data-view="overview"><span>Общий вид</span><i></i></button>
+    <button class="view-btn" data-view="front"><span>Анфас</span><i></i></button>
+    <button class="view-btn" data-view="head"><span>Головка</span><i></i></button>
+    <button class="view-btn" data-view="back"><span>Со спины</span><i></i></button>
+    <button class="view-btn" data-view="cutaway"><span>Веерные пружины</span><i></i></button>
+  </div>
+
+  <div class="dock" id="dock">
+    <div class="tuner-cents" id="tuner-cents" aria-live="polite"></div>
+    <div class="strings-ui" id="strings-ui" aria-label="Сыграть струну"></div>
+    <div class="hint-row">
+      <span><kbd>1</kbd>–<kbd>6</kbd> сыграть струну</span>
+      <span><kbd>Двойной клик</kbd> оборвать струну</span>
+      <span><kbd>Тянуть колок</kbd> настройка</span>
+      <span><kbd>Перетащить</kbd> вращать</span>
+      <span><kbd>Колесо</kbd> приблизить</span>
+    </div>
+  </div>
+
+  <div id="loader">
+    <div class="loader-inner">
+      <div class="loader-ring"></div>
+      <p>Classica</p>
+      <span>собираем инструмент</span>
+    </div>
+  </div>
+</div>
+<script>
+/*JS*/
+</script>
+</body>
+</html>

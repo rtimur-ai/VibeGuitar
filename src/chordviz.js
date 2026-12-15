@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+
+// 3D fingering markers laid directly on the guitar fretboard in guitar-local mm.
+// Strings: 0 = low E ... 5 = high E. Pressed with a chord, the model shows where
+// each finger goes: dots with finger numbers, the barre bar, open rings, mutes.
+
+const _fretYCache = new Map();
+
+function makeDigitTexture(digit) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 96, 96);
+  ctx.font = '700 64px Manrope, "Helvetica Neue", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#2a1809';
+  ctx.fillText(String(digit), 48, 52);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function createChordViz({ guitar, D, P }) {
+  const zTop = D.bodyDepth / 2;
+  const scale = D.scale;
+  const saddleY = D.saddleY;
+  const nutXs = P.nutXs;
+  const saddleXs = P.saddleXs;
+  const radii = P.strings.map((m) => (m.userData.spec ? m.userData.spec.r : 0.6));
+
+  const group = new THREE.Group();
+  group.name = 'chordViz';
+  guitar.add(group);
+
+  const matDot = new THREE.MeshPhysicalMaterial({
+    color: 0xd9a35f, roughness: 0.32, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.25,
+    emissive: 0x6a4318, emissiveIntensity: 0.35,
+  });
+  const matBarre = new THREE.MeshPhysicalMaterial({
+    color: 0xd9a35f, roughness: 0.34, metalness: 0.15, clearcoat: 0.6, clearcoatRoughness: 0.3,
+    emissive: 0x6a4318, emissiveIntensity: 0.3,
+  });
+  const matRing = new THREE.MeshStandardMaterial({
+    color: 0xe8c48f, roughness: 0.4, metalness: 0.1, emissive: 0x4a3214, emissiveIntensity: 0.25,
+  });
+  const matMute = new THREE.MeshStandardMaterial({ color: 0xb57352, roughness: 0.6, metalness: 0.1 });
+  const matLine = new THREE.MeshStandardMaterial({ color: 0x140d08, roughness: 0.9 });
+
+  const texCache = new Map();
+  function digitMat(d) {
+    if (!texCache.has(d)) {
+      texCache.set(d, new THREE.MeshBasicMaterial({
+        map: makeDigitTexture(d), transparent: true, depthWrite: false, opacity: 0.95,
+      }));
+    }
+    return texCache.get(d);
+  }
+
+  const dotGeo = new THREE.SphereGeometry(4.5, 20, 14);
+  dotGeo.scale(1, 1, 0.62);
+  const ringGeo = new THREE.TorusGeometry(3.8, 0.85, 8, 20);
+  const labelGeo = new THREE.PlaneGeometry(7.4, 7.4);
+  const barMicro = new THREE.BoxGeometry(7.0, 1.1, 1.1);
+
+  let anim = [];
+  let current = null;
+  let brokenArr = [false, false, false, false, false, false];
+  const markerByString = new Map();
+  const labels = [];
+
+  function fretY(n) {
+    return scale * (1 - Math.pow(2, -n / 12));
+  }
+  function fretCenterY(f) {
+    const key = f;
+    if (!_fretYCache.has(key)) {
+      const y0 = f <= 1 ? 0 : fretY(f - 1);
+      _fretYCache.set(key, (y0 + fretY(f)) / 2);
+    }
+    return _fretYCache.get(key);
+  }
+  function stringPoint(i, y) {
+    const t = Math.max(0, Math.min(1, y / saddleY));
+    const x = nutXs[i] + (saddleXs[i] - nutXs[i]) * t;
+    const zNut = zTop + 4 + 0.6 + 6.2 / 2 + radii[i] + 0.55;
+    const zSad = zTop + 9 + 1.2 + 2.5 + radii[i] + 0.25;
+    const z = zNut + (zSad - zNut) * t - Math.sin(t * Math.PI) * 0.6;
+    return new THREE.Vector3(x, y, z);
+  }
+
+  function clear() {
+    for (const child of [...group.children]) group.remove(child);
+    markerByString.clear();
+    labels.length = 0;
+    anim = [];
+    current = null;
+  }
+
+  // Finger numbers are billboarded to the camera so they stay readable no
+  // matter how the instrument is posed or orbited.
+  const _qInv = new THREE.Quaternion();
+  const _qCam = new THREE.Quaternion();
+  function faceCamera(camera) {
+    if (!camera || !labels.length) return;
+    guitar.getWorldQuaternion(_qInv).invert();
+    camera.getWorldQuaternion(_qCam);
+    _qInv.multiply(_qCam);
+    for (const l of labels) l.quaternion.copy(_qInv);
+  }
+
+  function setChord(chord, broken = brokenArr) {
+    clear();
+    brokenArr = broken;
+    if (!chord) return;
+    current = chord;
+    for (let i = 0; i < 6; i++) {
+      const f = chord.frets[i];
+      const marker = new THREE.Group();
+      marker.visible = !broken[i];
+      markerByString.set(i, marker);
+
+      if (f < 0) {
+        // muted string: small cross just above the nut
+        const p = stringPoint(i, -13);
+        const a = new THREE.Mesh(barMicro, matMute);
+        const b = new THREE.Mesh(barMicro, matMute);
+        a.rotation.z = Math.PI / 4;
+        b.rotation.z = -Math.PI / 4;
+        marker.add(a, b);
+        marker.position.copy(p);
+        marker.position.z += 1.6;
+      } else if (f === 0) {
+        // open string: ring sitting at the nut
+        const p = stringPoint(i, -12);
+        const ring = new THREE.Mesh(ringGeo, matRing);
+        marker.add(ring);
+        marker.position.copy(p);
+        marker.position.z += 2.4;
+      } else {
+        const y = fretCenterY(f);
+        const p = stringPoint(i, y);
+        const finger = chord.fingers ? chord.fingers[i] : 0;
+        const isBarre = chord.barre && f === chord.barre;
+        const dot = new THREE.Mesh(dotGeo, matDot);
+        dot.position.set(p.x, y, p.z + 3.4);
+        marker.add(dot);
+        if (finger > 0 && !isBarre) {
+          const label = new THREE.Mesh(labelGeo, digitMat(finger));
+          label.position.set(p.x, y, p.z + 6.1);
+          label.renderOrder = 4;
+          marker.add(label);
+          labels.push(label);
+        }
+      }
+      group.add(marker);
+      anim.push({ marker, delay: i * 0.035, t: 0, groupScale: false });
+      for (const ch of marker.children) ch.scale.setScalar(0.001);
+    }
+
+    if (chord.barre) {
+      const y = fretCenterY(chord.barre);
+      const a = stringPoint(0, y);
+      const b = stringPoint(5, y);
+      const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
+      const len = x1 - x0 - 3;
+      const bar = new THREE.Mesh(new THREE.CapsuleGeometry(4.3, len, 6, 16), matBarre);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set((x0 + x1) / 2, y, (a.z + b.z) / 2 + 4.2);
+      const label = new THREE.Mesh(labelGeo, digitMat((chord.fingers && chord.fingers[0]) || 1));
+      label.position.set((x0 + x1) / 2, y, bar.position.z + 3.1);
+      label.renderOrder = 4;
+      const barGroup = new THREE.Group();
+      barGroup.add(bar, label);
+      labels.push(label);
+      group.add(barGroup);
+      anim.push({ marker: barGroup, delay: 0.12, t: 0, groupScale: true });
+      barGroup.scale.setScalar(0.001);
+    }
+  }
+
+  function setBroken(broken) {
+    brokenArr = broken;
+    for (const [i, marker] of markerByString) marker.visible = !broken[i];
+  }
+
+  function update(dt, time, camera) {
+    faceCamera(camera);
+    if (!anim.length) return;
+    let allDone = true;
+    for (const a of anim) {
+      if (a.t >= 1) continue;
+      allDone = false;
+      a.t = Math.min(1, a.t + dt / 0.3);
+      const lt = Math.max(0, Math.min(1, (a.t * 0.3 - a.delay) / 0.24));
+      const ease = lt <= 0 ? 0.001 : Math.max(0.001, 1 + 2.2 * Math.pow(lt - 1, 3) + 1.2 * Math.pow(lt - 1, 2));
+      if (a.groupScale) a.marker.scale.setScalar(ease);
+      else for (const ch of a.marker.children) ch.scale.setScalar(ease);
+    }
+    if (allDone) {
+      for (const a of anim) {
+        if (a.groupScale) a.marker.scale.setScalar(1);
+        else for (const ch of a.marker.children) ch.scale.setScalar(1);
+      }
+      anim = [];
+    }
+  }
+
+  return {
+    group,
+    setChord,
+    clear,
+    setBroken,
+    update,
+    get chord() { return current; },
+    stringPoint,
+    fretCenterY,
+  };
+}
