@@ -122,7 +122,7 @@ const result = await page.evaluate(async (pkgVersion) => {
     : (W <= 860) ? { l: 5, r: W - 5, t: 88, b: Math.max(160, pt - 8) }
     : { l: pr + 14, r: W - 14, t: 64, b: H - 76 };
   let bMinX = 1e9, bMaxX = -1e9, bMinY = 1e9, bMaxY = -1e9;
-  for (const y of [-158, 820]) for (const x of [-158, 158]) for (const z of [-50, 64]) {
+  for (const y of [-158, 820]) for (const x of [-184, 184]) for (const z of [-50, 64]) {
     const p = proj(x, y, z);
     bMinX = Math.min(bMinX, p[0]); bMaxX = Math.max(bMaxX, p[0]);
     bMinY = Math.min(bMinY, p[1]); bMaxY = Math.max(bMaxY, p[1]);
@@ -331,7 +331,7 @@ const result = await page.evaluate(async (pkgVersion) => {
   const prExt = pEl.getBoundingClientRect();
   const freeNow = { l: Math.round(prExt.right) + 14, r: W - 14, t: 64, b: H - 76 };
   let eMinX = 1e9, eMaxX = -1e9, eMinY = 1e9, eMaxY = -1e9;
-  for (const y of [-158, 820]) for (const x of [-158, 158]) for (const z of [-50, 64]) {
+  for (const y of [-158, 820]) for (const x of [-184, 184]) for (const z of [-50, 64]) {
     const p = proj(x, y, z);
     eMinX = Math.min(eMinX, p[0]); eMaxX = Math.max(eMaxX, p[0]);
     eMinY = Math.min(eMinY, p[1]); eMaxY = Math.max(eMaxY, p[1]);
