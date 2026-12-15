@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 97 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 100 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -33,7 +33,7 @@ npm run check        # headless Chromium: 97 проверок (нужен /usr/b
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (97 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (100 проверок). |
 
 ## Версионирование инструмента
 
@@ -261,7 +261,10 @@ npm run check        # headless Chromium: 97 проверок (нужен /usr/b
 - Черновик — `state.customFrets` (`-1` заглушена, `0` открытая, `1…19` лад). Клик по
   клетке лада ставит лад; повторный клик по тому же ладу снимает палец в открытую;
   клик по другому ладу переносит палец. Клик по зоне порожка (над порожком в SVG,
-  зона за порожком на 3D-грифе) переключает струну `0 ↔ -1`.
+  зона за порожком на 3D-грифе) переключает струну `0 ↔ -1`. Кнопки `‹ ›` листают
+  окно схемы на 1 лад (`shiftCustomWindow(±1)`, окно 2–5 и т.д.). В режимах аккордов
+  и ладов клик по грифу/корпусу не выбирает деталь и не уводит камеру (`pointerup`
+  выходит до `selectPart`).
 - SVG-схема — `chordSVG(chord, { interactive: true, start })` в `src/chords.js`: добавляет
   `.hit-layer` с `.hit-cell[data-string][data-fret]` и `.hit-head[data-string]`.
   3D-ввод — призрачные `.ghost`-меши в `chordViz.setEditable(true)` (визуальная подсветка

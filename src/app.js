@@ -891,6 +891,9 @@ window.addEventListener('pointerup', (e) => {
     pulseBody(0.4);
     return;
   }
+  // In chords/frets player modes the camera is framed for the mode: clicking
+  // the neck or body must not select a part and tween the camera away.
+  if (state.chordsOpen || state.fretsOpen) return;
   for (const h of hits) {
     const id = meshToId.get(h.object);
     if (id) {
@@ -1877,8 +1880,8 @@ function pickMatchedCustomChord() {
 if (cpCustomToggle) cpCustomToggle.addEventListener('click', () => toggleCustomMode());
 cpCustomClear?.addEventListener('click', () => { audio.ensure?.(); clearCustomChord(); });
 cpCustomMatch?.addEventListener('click', () => pickMatchedCustomChord());
-cpCustomPrev?.addEventListener('click', () => shiftCustomWindow(-4));
-cpCustomNext?.addEventListener('click', () => shiftCustomWindow(4));
+cpCustomPrev?.addEventListener('click', () => shiftCustomWindow(-1));
+cpCustomNext?.addEventListener('click', () => shiftCustomWindow(1));
 cpDiagram?.addEventListener('click', (e) => {
   if (!state.customMode) return;
   const hit = e.target.closest('.hit');

@@ -498,6 +498,37 @@ const result = await page.evaluate(async (pkgVersion) => {
   customToggle.click();
   await wait(200);
   ok('custom: second toggle closes the editor and returns to a library chord', !g.state.customMode && g.state.chord && !g.state.chord.custom && customToggle.getAttribute('aria-pressed') === 'false');
+  // window arrows step by one fret (1-4 -> 2-5)
+  customToggle.click();
+  await wait(200);
+  g.setCustomFrets([-1, -1, -1, -1, -1, -1]);
+  await wait(100);
+  const winStart = document.getElementById('cp-custom-window').textContent;
+  document.getElementById('cp-custom-next').click();
+  await wait(100);
+  const winNext = document.getElementById('cp-custom-window').textContent;
+  ok('custom: diagram window arrows shift by one fret (1–4 → 2–5)', winStart === 'лады 1–4' && winNext === 'лады 2–5', { winStart, winNext });
+  g.setCustomFrets([-1, -1, -1, -1, -1, 5]);
+  await wait(100);
+  const winF5 = document.getElementById('cp-custom-window').textContent;
+  ok('custom: placing a fret above the window shifts it to include it (2–5)', winF5 === 'лады 2–5', { winF5 });
+  customToggle.click();
+  await wait(200);
+  // clicking the neck/body in player modes must not move the camera or select a part
+  const clickLocal = (lx, ly, lz) => {
+    g.guitar.updateMatrixWorld(true);
+    const q = new V(lx, ly, lz); g.guitar.localToWorld(q); q.project(g.camera);
+    fire3d((q.x * 0.5 + 0.5) * W, (-q.y * 0.5 + 0.5) * H);
+  };
+  const selBefore = g.state.selected;
+  const camModeBefore = g.camera.position.clone();
+  clickLocal(0, 500, 60);
+  await wait(250);
+  clickLocal(0, 300, 60);
+  await wait(250);
+  ok('chords: clicking the body in chords mode does not select a part or move the camera', g.state.chordsOpen && g.state.selected === selBefore && g.camera.position.distanceTo(camModeBefore) < 2, {
+    selected: g.state.selected, moved: +g.camera.position.distanceTo(camModeBefore).toFixed(1),
+  });
   g.setChord('C', { quiet: true });
   await wait(200);
   g.closeChordPanel();
