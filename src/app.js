@@ -6,7 +6,8 @@ import { PARTS, HOTSPOTS, VIEWS, PART_VIEW } from './content.js';
 import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
 import { CHORDS, BASIC_CHORDS, SONGS, getChord, chordSVG } from './chords.js';
-import { ROOTS, CHORD_DIRECTIONS, chordMeta } from './chordgen.js';
+import { ROOTS, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, chordMeta, parseChordId, qualitiesFor, bucketCounts, chordBucket } from './chordgen.js';
+import { APP_VERSION } from './version.js';
 import { createChordViz } from './chordviz.js';
 import { applyBasePose, chordPoseAt, CHORD_POSE, FRET_POSE } from './handed.js';
 import { createFretViz } from './fretviz.js';
@@ -36,8 +37,11 @@ function locSong(song) {
   const l = LOCALES[lang].songs[song.id];
   return l ? { ...song, ...l } : song;
 }
-function locDirection(id) {
-  return LOCALES[lang].directions[id] || LOCALES.ru.directions[id] || { label: id, tip: '' };
+function locCategory(id) {
+  return LOCALES[lang].categories[id] || LOCALES.ru.categories[id] || { label: id, tip: '' };
+}
+function locFunction(id) {
+  return LOCALES[lang].functions[id] || LOCALES.ru.functions[id] || { label: id, tip: '' };
 }
 function locQuality(id) {
   return LOCALES[lang].qualities[id] || LOCALES.ru.qualities[id] || { title: id, desc: '' };
@@ -217,7 +221,8 @@ const state = {
   chordsOpen: false,
   chordsExtended: false,
   chordRoot: 'C',
-  chordDirection: 'seventh',
+  chordCategory: 'major',
+  chordFunction: 'all',
   chordVoicing: 0,
   fretsOpen: false,
   playerPose: 'chords',             // 'chords' | 'frets' → which horizontal pose to use
@@ -965,7 +970,8 @@ const cpSongsEl = $('#cp-songs');
 const cpExtToggle = $('#cp-ext-toggle');
 const cpExt = $('#cp-ext');
 const cpTonEl = $('#cp-tonics');
-const cpTypesEl = $('#cp-types');
+const cpCatEl = $('#cp-categories');
+const cpFnEl = $('#cp-functions');
 const cpExtChips = $('#cp-ext-chips');
 const cpExamples = $('#cp-examples');
 const cpSongsCount = $('#cp-songs-count');
@@ -991,7 +997,7 @@ BASIC_CHORDS.forEach((c) => cpChips.appendChild(makeChip(c)));
 const chipEls = [...cpChips.querySelectorAll('.cp-chip')];
 const allChipEls = () => [...chordsPanel.querySelectorAll('.cp-chip')];
 
-// --- Extended mode: chord builder (tonic × construction direction) ----------
+// --- Extended mode: chord system with 3 filters (tonic → category → function) ---
 ROOTS.forEach((r) => {
   const b = document.createElement('button');
   b.type = 'button';
@@ -1008,46 +1014,107 @@ ROOTS.forEach((r) => {
 });
 const tonicEls = [...cpTonEl.querySelectorAll('.cp-tonic')];
 
-CHORD_DIRECTIONS.forEach((d) => {
+CHORD_CATEGORIES.forEach((c) => {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'cp-type';
-  b.dataset.type = d.id;
+  b.className = 'cp-type cp-category';
+  b.dataset.category = c.id;
   b.setAttribute('role', 'tab');
   b.addEventListener('click', () => {
     audio.ensure?.();
-    state.chordDirection = d.id;
+    state.chordCategory = c.id;
+    const valid = qualitiesFor(state.chordRoot, state.chordCategory, state.chordFunction);
+    if (!valid.length) state.chordFunction = 'all';
     renderBuilder();
   });
-  cpTypesEl.appendChild(b);
+  cpCatEl.appendChild(b);
 });
-const typeEls = [...cpTypesEl.querySelectorAll('.cp-type')];
+const catEls = [...cpCatEl.querySelectorAll('.cp-category')];
+
+const ALL_FUNCTIONS = [{ id: 'all' }, ...CHORD_FUNCTIONS];
+ALL_FUNCTIONS.forEach((f) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'cp-type cp-function';
+  b.dataset.function = f.id;
+  b.setAttribute('role', 'tab');
+  b.addEventListener('click', () => {
+    audio.ensure?.();
+    state.chordFunction = f.id;
+    renderBuilder();
+  });
+  cpFnEl.appendChild(b);
+});
+const fnEls = [...cpFnEl.querySelectorAll('.cp-function')];
+
+function activeQualityOf(chord) {
+  if (!chord) return null;
+  if (chord.quality) return chord.quality;
+  const parsed = parseChordId(chord.id);
+  return parsed ? parsed.qualityId : null;
+}
+function activeRootOf(chord) {
+  if (!chord) return null;
+  if (chord.root) return chord.root;
+  const parsed = parseChordId(chord.id);
+  return parsed ? parsed.rootId : null;
+}
+
+function functionCounts() {
+  const counts = bucketCounts(state.chordCategory);
+  counts.all = Object.values(counts).reduce((a, b) => a + b, 0);
+  return counts;
+}
 
 function renderBuilder() {
   tonicEls.forEach((b) => {
     const on = b.dataset.root === state.chordRoot;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
-    b.title = t('chords.tonic');
   });
-  typeEls.forEach((b) => {
-    const on = b.dataset.type === state.chordDirection;
-    const d = locDirection(b.dataset.type);
+  catEls.forEach((b) => {
+    const on = b.dataset.category === state.chordCategory;
+    const d = locCategory(b.dataset.category);
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
     b.textContent = d.label;
     b.title = d.tip;
   });
+  const counts = functionCounts();
+  fnEls.forEach((b) => {
+    const id = b.dataset.function;
+    const on = id === state.chordFunction;
+    const d = id === 'all'
+      ? { label: t('chords.allFunctions'), tip: t('chords.allFunctionsTip') }
+      : locFunction(id);
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.textContent = `${d.label} · ${counts[id] || 0}`;
+    b.title = d.tip;
+    b.classList.toggle('empty', !counts[id]);
+  });
+  const qids = qualitiesFor(state.chordRoot, state.chordCategory, state.chordFunction);
   cpExtChips.innerHTML = '';
-  const dir = CHORD_DIRECTIONS.find((d) => d.id === state.chordDirection);
-  if (dir) {
-    dir.qualities.forEach((qid) => {
-      const meta = chordMeta(state.chordRoot, qid);
-      cpExtChips.appendChild(makeChip(meta));
-    });
+  if (qids.length) {
+    qids.forEach((qid) => cpExtChips.appendChild(makeChip(chordMeta(state.chordRoot, qid))));
+  } else {
+    // empty bucket: show a hint chip instead of a dead tab
+    const hint = document.createElement('span');
+    hint.className = 'cp-empty-hint';
+    hint.textContent = t('chords.emptyBucket');
+    cpExtChips.appendChild(hint);
   }
   syncChordUI();
 }
+
+cpExtChips?.addEventListener('click', (e) => {
+  const chip = e.target.closest('.cp-chip');
+  if (!chip) return;
+  audio.ensure?.();
+  const meta = parseChordId(chip.dataset.chord);
+  if (meta) state.chordRoot = meta.rootId;
+  setChord(chip.dataset.chord, { strum: true });
+});
 
 function setExtendedMode(on, { reframe = true } = {}) {
   state.chordsExtended = !!on;
@@ -1146,7 +1213,7 @@ function clearStrumTimers() {
 
 // A generated chord carries several movable shapes; pick the selected one.
 function withVoicing(chord, idx) {
-  if (!chord || !chord.generated || !chord.voicings || !chord.voicings.length) return chord;
+  if (!chord || !chord.voicings || !chord.voicings.length) return chord;
   const i = clamp(idx | 0, 0, chord.voicings.length - 1);
   const v = chord.voicings[i];
   return {
@@ -1162,17 +1229,23 @@ function withVoicing(chord, idx) {
 function fretsLabel(frets) {
   return frets.map((f) => (f < 0 ? 'x' : String(f))).join(' ');
 }
+function voicingRangeLabel(v) {
+  if (v.open) return t('chords.voicingOpenShort');
+  const minF = v.minFret || 0, maxF = v.maxFret || minF;
+  return minF === maxF ? String(minF) : `${minF}–${maxF}`;
+}
 function voicingButtonsHTML(chord) {
   const cur = chord.voicingIndex || 0;
   return chord.voicings.map((v, i) => {
-    const range = v.minFret === v.maxFret ? String(v.minFret) : `${v.minFret}–${v.maxFret}`;
-    const tip = `${t('chords.voicingTitle', { range: t('chords.fretsRange', { a: v.minFret, b: v.maxFret }), frets: fretsLabel(v.frets) })}`;
-    return `<button type="button" class="cp-voicing-btn${i === cur ? ' active' : ''}" data-voicing="${i}" role="tab" aria-selected="${i === cur ? 'true' : 'false'}" title="${tip}" aria-label="${tip}">${range}</button>`;
+    const range = voicingRangeLabel(v);
+    const kind = v.open ? t('chords.voicingOpen') : t('chords.voicingClosed');
+    const tip = `${t('chords.voicingTitle', { range: t('chords.fretsRange', { a: v.minFret || 0, b: v.maxFret || 0 }), frets: fretsLabel(v.frets) })} · ${kind}`;
+    return `<button type="button" class="cp-voicing-btn ${v.open ? 'open' : 'closed'}${i === cur ? ' active' : ''}" data-voicing="${i}" role="tab" aria-selected="${i === cur ? 'true' : 'false'}" title="${tip}" aria-label="${tip}">${range}</button>`;
   }).join('');
 }
 function selectVoicing(idx, { strum = false, quiet = true } = {}) {
   const chord = state.chord;
-  if (!chord || !chord.generated || !chord.voicings || !chord.voicings.length) return null;
+  if (!chord || !chord.voicings || !chord.voicings.length) return null;
   const base = getChord(chord.id);
   state.chordVoicing = clamp(idx | 0, 0, base.voicings.length - 1);
   const next = withVoicing(base, state.chordVoicing);
@@ -1182,7 +1255,7 @@ function selectVoicing(idx, { strum = false, quiet = true } = {}) {
   if (strum) strumChord(next, { velocity: 0.85, spread: 22 });
   if (!quiet) {
     const v = base.voicings[state.chordVoicing];
-    toast(`${next.name} · ${t('chords.fretsRange', { a: v.minFret, b: v.maxFret })}`);
+    toast(`${next.name} · ${v.open ? t('chords.voicingOpen') : t('chords.fretsRange', { a: v.minFret, b: v.maxFret })}`);
   }
   return next;
 }
@@ -1206,14 +1279,16 @@ function syncChordUI() {
       ? `${t('chords.tonic')}: ${tonicLabel} · ${t('chords.formula')} ${chord.formula}. ${locQuality(chord.quality).desc}`
       : lc.desc;
     cpFull.title = generated ? t('chords.voicingAuto') : '';
+    const activeV = chord.voicings && chord.voicings.length ? chord.voicings[chord.voicingIndex || 0] : null;
+    const kindLabel = activeV ? (activeV.open ? t('chords.voicingOpen') : t('chords.voicingClosed')) : t('chords.movable');
+    const voicingFact = chord.voicings && chord.voicings.length
+      ? `<div class="fact fact-voicing"><span>${t('chords.voicing')} · ${kindLabel}</span><div class="cp-voicings" id="cp-voicings" role="tablist" aria-label="${t('chords.voicingAria')}">${voicingButtonsHTML(chord)}</div>${chord.openAvailable === false ? `<small class="cp-no-open">${t('chords.noOpen')}</small>` : ''}</div>`
+      : '';
     if (generated) {
-      const voicingFact = chord.voicings && chord.voicings.length
-        ? `<div class="fact fact-voicing"><span>${t('chords.voicing')} · ${t('chords.movable')}</span><div class="cp-voicings" id="cp-voicings" role="tablist" aria-label="${t('chords.voicingAria')}">${voicingButtonsHTML(chord)}</div></div>`
-        : `<div class="fact"><span>${t('chords.voicing')}</span><b>${t('chords.movable')}</b></div>`;
       const facts = [[t('chords.formula'), chord.formula], [t('chords.tones'), chord.tones.join(' ')], [t('chords.tonic'), tonicLabel]];
       cpFacts.innerHTML = facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('') + voicingFact;
     } else {
-      cpFacts.innerHTML = (lc.facts || []).map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('');
+      cpFacts.innerHTML = (lc.facts || []).map(([k, v]) => `<div class="fact"><span>${k}</span><b>${v}</b></div>`).join('') + voicingFact;
     }
     if (cpExamples) {
       const ex = locExamples(chord);
@@ -1246,8 +1321,8 @@ function setChord(id, { strum = false, up = false, quiet = false } = {}) {
   if (chord && !quiet) {
     const lc = locChord(chord);
     const title = chord.generated ? locQuality(chord.quality).title : lc.title;
-    const v = chord.generated ? chord.voicings[chord.voicingIndex || 0] : null;
-    const rangeTxt = v ? ` · ${t('chords.fretsRange', { a: v.minFret, b: v.maxFret })}` : '';
+    const v = chord.voicings ? chord.voicings[chord.voicingIndex || 0] : null;
+    const rangeTxt = v ? ` · ${v.open ? t('chords.voicingOpen') : t('chords.fretsRange', { a: v.minFret, b: v.maxFret })}` : '';
     toast(`${title}${rangeTxt} · ${chord.grade || t('chords.fingers', { n: chord.fingers.filter((f) => f > 0).length })}`);
   }
   return chord;
@@ -1266,7 +1341,7 @@ function openChordPanel(focusView = true) {
   chordsPanel.setAttribute('aria-hidden', 'false');
   if (chordsToggleBtn) chordsToggleBtn.setAttribute('aria-pressed', 'true');
   if (!state.chord) {
-    state.chord = CHORDS[0];
+    state.chord = getChord(CHORDS[0].id) || CHORDS[0];
     chordViz.setChord(state.chord, state.broken);
     syncChordUI();
   }
@@ -1433,10 +1508,18 @@ function toggleSong(song) {
       syncChordUI();
       strumChord(chord, { velocity: 0.82, spread: 24 });
       // light up the matching chip while the chord rings
-      if (chord.generated && state.chordsExtended) {
-        const changed = state.chordRoot !== chord.root || state.chordDirection !== chord.direction;
-        state.chordRoot = chord.root;
-        state.chordDirection = chord.direction;
+      if (state.chordsExtended) {
+        const qid = activeQualityOf(chord);
+        const bucket = qid ? chordBucket(qid) : null;
+        const newRoot = chord.root || activeRootOf(chord) || state.chordRoot;
+        let changed = state.chordRoot !== newRoot;
+        state.chordRoot = newRoot;
+        if (bucket) {
+          if (state.chordCategory !== bucket.category) { state.chordCategory = bucket.category; changed = true; }
+          const keepAll = state.chordFunction === 'all';
+          const inBucket = qualitiesFor(state.chordRoot, state.chordCategory, state.chordFunction).includes(qid);
+          if (!keepAll && !inBucket) { state.chordFunction = bucket.function; changed = true; }
+        }
         if (changed) renderBuilder();
       }
       const chip = allChipEls().find((b) => b.dataset.chord === cid);
@@ -1580,12 +1663,14 @@ function setLang(code) {
     const chip = cpChips.querySelector(`.cp-chip[data-chord="${c.id}"]`);
     if (chip) chip.title = `${locChord(c).title} — ${c.keyLabel}`;
   });
-  typeEls.forEach((b) => {
-    const d = locDirection(b.dataset.type);
-    b.textContent = d.label;
-    b.title = d.tip;
-  });
   if (state.chordsExtended) renderBuilder();
+  else {
+    catEls.forEach((b) => {
+      const d = locCategory(b.dataset.category);
+      b.textContent = d.label;
+      b.title = d.tip;
+    });
+  }
   SONGS.forEach((song) => renderSongButton(song));
   if (state.chord) syncChordUI();
   if (state.fretsOpen && state.lastFret) showFretMark(state.lastFret.stringIdx, state.lastFret.fret);
@@ -1593,6 +1678,13 @@ function setLang(code) {
   if (state.selected === 'strings' || state.selected === 'tuners') updateTunerCentsReadout();
 }
 langButtons.forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+{
+  const verEl = $('#app-version');
+  if (verEl) {
+    verEl.textContent = `v${APP_VERSION}`;
+    verEl.title = APP_VERSION;
+  }
+}
 setLang('ru');
 
 // ---------------------------------------------------------------------------
@@ -1772,4 +1864,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, CHORD_DIRECTIONS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, setBuilder: (root, direction) => { if (root) state.chordRoot = root; if (direction) state.chordDirection = direction; renderBuilder(); }, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };
