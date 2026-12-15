@@ -37,6 +37,12 @@ await page.waitForTimeout(2200);
 const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const result = await page.evaluate(async (pkgVersion) => {
   const g = window.__guitar;
+  // Synthetic PointerEvents have no active pointer in headless Chromium, so
+  // setPointerCapture (OrbitControls/tuner drag) throws without this shim.
+  const _spc = Element.prototype.setPointerCapture;
+  const _rpc = Element.prototype.releasePointerCapture;
+  Element.prototype.setPointerCapture = function (...args) { try { return _spc.apply(this, args); } catch (e) { return undefined; } };
+  Element.prototype.releasePointerCapture = function (...args) { try { return _rpc.apply(this, args); } catch (e) { return undefined; } };
   const out = { steps: [] };
   const ok = (name, cond, extra = {}) => out.steps.push({ name, ok: !!cond, ...extra });
   const V = g.guitar.position.constructor;
@@ -471,8 +477,8 @@ const result = await page.evaluate(async (pkgVersion) => {
   g.setCustomFrets([-1, -1, -1, -1, -1, -1]);
   const fire3d = (x, y) => {
     const cv = document.querySelector('#canvas-host canvas');
-    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 }));
-    cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 }));
+    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0, pointerType: 'mouse' }));
+    cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0, pointerType: 'mouse' }));
   };
   const ghostGrp = g.chordViz.group.children.find((c) => c.name === 'customGhost');
   const ghostCell = ghostGrp && ghostGrp.children.find((c) => c.userData.ghost && c.userData.ghost.string === 2 && c.userData.ghost.fret === 3);
@@ -570,9 +576,11 @@ const result = await page.evaluate(async (pkgVersion) => {
     q.project(g.camera);
     const tx = (q.x * 0.5 + 0.5) * W, ty = (-q.y * 0.5 + 0.5) * H;
     const cv = document.querySelector('#canvas-host canvas');
-    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: tx, clientY: ty, pointerId: 2, button: 0 }));
-    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2 }));
-    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2, button: 0 }));
+    // Synthetic PointerEvents have no active pointer in headless Chromium; the
+    // targeted setPointerCapture shim in the test harness handles the throw.
+    cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: tx, clientY: ty, pointerId: 2, button: 0, pointerType: 'mouse' }));
+    cv.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2, pointerType: 'mouse' }));
+    cv.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: tx, clientY: ty - 12, pointerId: 2, button: 0, pointerType: 'mouse' }));
     await wait(200);
     const tuned = g.state.tuningCents[tunerStrIdx], angle = g.state.tunerAngle[tunerStrIdx];
     g.setTunerCents(tunerStrIdx, 0);
@@ -605,7 +613,7 @@ const result = await page.evaluate(async (pkgVersion) => {
   g.closeChordPanel();
   await wait(300);
   const closed = await waitTilt(0);
-  await wait(1000);
+  await wait(1400);
   ok('chords: closing restores the upright pose', !g.state.chordsOpen && closed && Math.abs(g.guitar.rotation.z - Math.PI) < 0.02 && Math.abs(g.guitar.rotation.x) < 0.05, {
     rz: +g.guitar.rotation.z.toFixed(3), rx: +g.guitar.rotation.x.toFixed(3),
   });

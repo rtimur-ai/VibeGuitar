@@ -798,7 +798,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
       moved: false,
     };
     controls.enabled = false;
-    renderer.domElement.setPointerCapture?.(e.pointerId);
+    try { renderer.domElement.setPointerCapture?.(e.pointerId); } catch (err) {}
     stage.classList.add('is-turning');
     e.preventDefault();
   }
