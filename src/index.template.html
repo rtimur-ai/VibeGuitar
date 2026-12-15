@@ -82,7 +82,14 @@
       </div>
       <button class="cp-close" id="cp-close" type="button" title="Закрыть (Esc)" aria-label="Закрыть аккорды" data-i18n-title="chords.closeTitle" data-i18n-aria="chords.closeAria">×</button>
     </div>
-    <div class="cp-chips" id="cp-chips" role="tablist" aria-label="Выбрать аккорд" data-i18n-aria="chords.selectAria"></div>
+    <div class="cp-toolbar">
+      <div class="cp-chips" id="cp-chips" role="tablist" aria-label="Выбрать аккорд" data-i18n-aria="chords.selectAria"></div>
+      <button class="cp-ext-toggle" id="cp-ext-toggle" type="button" aria-pressed="false" aria-controls="cp-ext" title="Дополнительные типы аккордов" data-i18n-title="chords.extTitle"><span class="cp-ext-dot" aria-hidden="true"></span><span class="cp-ext-lbl" data-i18n="chords.ext">Расширенные</span></button>
+    </div>
+    <div class="cp-ext" id="cp-ext" hidden>
+      <div class="cp-types" id="cp-types" role="tablist" aria-label="Типы аккордов" data-i18n-aria="chords.typesAria"></div>
+      <div class="cp-chips cp-chips-ext" id="cp-ext-chips" role="tablist" aria-label="Выбрать аккорд" data-i18n-aria="chords.selectAria"></div>
+    </div>
     <div class="cp-main">
       <div class="cp-diagram" id="cp-diagram"></div>
       <div class="cp-info">
@@ -95,7 +102,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><path d="M8 7l-4 5 4 5"/></svg>
         <span data-i18n="chords.strum">Сыграть</span>
       </button>
-      <div class="cp-songs" id="cp-songs"></div>
+      <div class="cp-songs-wrap">
+        <span class="cp-songs-label" data-i18n="chords.songsLabel">Песни</span>
+        <div class="cp-songs" id="cp-songs"></div>
+      </div>
     </div>
     <div class="cp-hint"><kbd>A</kbd>–<kbd>L</kbd> <span data-i18n="chords.hintChords">аккорды по буквам</span> · <kbd>1</kbd>–<kbd>6</kbd> <span data-i18n="chords.hintStrings">струны</span> · <kbd>Esc</kbd> <span data-i18n="chords.hintClose">закрыть</span></div>
   </aside>

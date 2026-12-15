@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 12 smoke-проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 55 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -28,10 +28,10 @@ npm run check        # headless Chromium: 12 smoke-проверок (нужен 
 | `src/locales/ru.js`, `src/locales/en.js` | Локализация UI, деталей, аккордов и песен (RU по умолчанию). |
 | `src/content.js` | Тексты `PARTS`, координаты `HOTSPOTS`, камеры `VIEWS` / `PART_VIEW`. |
 | `src/audio.js` | WebAudio: щипок струны (Karplus-Strong-подобный/осцилляторы), аккорды, перкуссия. |
-| `src/chords.js` | 9 аккордов (`CHORDS`), песни (`SONGS`), `getChord`, генератор SVG-схемы `chordSVG`. |
+| `src/chords.js` | Библиотека аккордов (`CHORDS`: 9 базовых + 29 расширенных по типам `CHORD_TYPES`), `BASIC_CHORDS`/`EXTENDED_CHORDS`, песни (`SONGS`, 8 шт.), `getChord`, адаптивный генератор SVG-схемы `chordSVG` (окно из 4 ладов сдвигается для высоких позиций). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (37 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (55 проверок). |
 
 ## Соглашения по координатам модели
 
@@ -104,6 +104,39 @@ npm run check        # headless Chromium: 12 smoke-проверок (нужен 
   `src/chordviz.js`, вызывается из `update(dt, time, camera)`): без этого
   после наклона гитары цифры читались бы с ребра.
 
+## Библиотека аккордов: типы и расширенный режим
+
+- Каждый объект в `CHORDS` имеет поле `type`: `'basic'` (9 базовых: Am Em C G D Dm E A F —
+  у них есть `key`/`keyLabel` для клавиш `A–L`) или один из `CHORD_TYPES`:
+  `'bard'` (A7, D7, E7, Bm), `'jazz'` (Bm7b5, Dm7b5, Adim, C6, Am6),
+  `'add'` (Asus2, Asus4, Dsus4, Cadd9, Gadd9, Eadd9), `'sept'` (Cmaj7, Am7, Dm7,
+  G7, Em7, Fmaj7, B7, Gmaj7), `'ninth'` (C9, D9, E9, A9, Em9, Dm9).
+  `BASIC_CHORDS` / `EXTENDED_CHORDS` — готовые срезы; `CHORD_TYPES` — порядок вкладок.
+- Аппликатуры проверены на стандартном строе, лад ≤ 6; `barre` = номер лада
+  (2 у Bm, 5 у Dm7b5 и Dm9). `chordSVG` ищет максимальный лад и при >4 сдвигает
+  окно (подпись позиции `start..start+3`, гриф без «порожка»); `chordviz.js`
+  рисует баррэ только по струнам, где `fret >= barre`.
+- UI: в панели аккордов кнопка `#cp-ext-toggle` («Расширенные» / «Extended»)
+  переключает `state.chordsExtended`; блок `#cp-ext` (скрыт атрибутом `hidden`)
+  содержит вкладки `#cp-types .cp-type[data-type]` и чипы `#cp-ext-chips`.
+  `renderExtChips()` фильтрует `EXTENDED_CHORDS` по `state.chordType` (по умолчанию
+  первый тип), `setExtendedMode(on)` обновляет видимость и пересчитывает кадр
+  (`reframeChordPanel()` → `computeChordView()`), т.к. панель растёт по высоте.
+  При проигрывании песни, если аккорд расширенный и режим открыт, активная
+  вкладка переключается на его тип. `setChordType`/`setExtendedMode` есть в
+  `window.__guitar`.
+- `SONGS` — 8 песен: 2 базовые (kuznechik, spanish) + bard, blues, jazz,
+  sevenths, add, ninths; все `steps` ссылаются на существующие id в `CHORDS`.
+  Список песен в `.cp-foot` — горизонтальная прокручиваемая лента
+  (`.cp-songs-wrap` + `.cp-songs`, `overflow-x: auto`), работает и на мобильных,
+  и в ландшафте; `.cp-song` не сжимается (`flex: none`) и не переносится.
+- i18n: новые ключи `ui` в обоих файлах — `chords.ext`, `chords.extTitle`,
+  `chords.typesAria`, `chords.songsLabel`, `chords.type.<bard|jazz|add|sept|ninth>`,
+  `chords.typeTip.<...>`. Русские названия/описания расширенных аккордов и песен
+  лежат в `chords.js` (и автоматически попадают в `ru.js`), английские — в `en.js`
+  (для каждого нового аккорда/песни обязателен блок `chords[id]` / `songs[id]`
+  в `en.js`).
+
 ## Грабли и выученные уроки
 
 - **Масштабирование маркеров аккордов.** Анимация появления (`anim`) должна
@@ -160,7 +193,8 @@ npm run check        # headless Chromium: 12 smoke-проверок (нужен 
 destruction, chordViz, selectPart, toggleCutaway, pluckString, breakString,
 restringString, setTunerCents, tunerState, applySmash, setChord, strumChord,
 openChordPanel, closeChordPanel, toggleChordPanel, toggleSong, stopSong,
-CHORDS, SONGS, computeChordView`.
+setExtendedMode, setChordType, CHORDS, CHORD_TYPES, BASIC_CHORDS, EXTENDED_CHORDS,
+SONGS, computeChordView`.
 
 Основные горячие клавиши: `1–6` — щипок струны, `A–L` — выбор аккорда
 (повторное нажатие — бой), `C` — cutaway, `R` — автоповорот,

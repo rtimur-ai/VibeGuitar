@@ -160,8 +160,12 @@ export function createChordViz({ guitar, D, P }) {
 
     if (chord.barre) {
       const y = fretCenterY(chord.barre);
-      const a = stringPoint(0, y);
-      const b = stringPoint(5, y);
+      const span = [];
+      for (let i = 0; i < 6; i++) if (chord.frets[i] >= chord.barre) span.push(i);
+      const i0 = span.length ? Math.min(...span) : 0;
+      const i1 = span.length ? Math.max(...span) : 5;
+      const a = stringPoint(i0, y);
+      const b = stringPoint(i1, y);
       const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
       const len = x1 - x0 - 3;
       const bar = new THREE.Mesh(new THREE.CapsuleGeometry(4.3, len, 6, 16), matBarre);

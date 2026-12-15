@@ -1,6 +1,6 @@
 // Smoke check: opens index.html in headless Chromium and validates the main
 // interactions (upright right-handed overview, chords mode pose/framing/markers,
-// strumming, destruction reset) with zero page errors.
+// strumming, extended chord types/songs, destruction reset) with zero page errors.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -164,6 +164,93 @@ const result = await page.evaluate(async () => {
   const playing = !!document.querySelector('.cp-song.playing');
   g.stopSong();
   ok('chords: songs start and stop', playing);
+
+  // --- Extended chord types & richer song list -----------------------------
+  const extToggle = document.getElementById('cp-ext-toggle');
+  const extBox = document.getElementById('cp-ext');
+  ok('extended: mode is off and types are hidden by default', !g.state.chordsExtended && extBox.hidden && extToggle.getAttribute('aria-pressed') === 'false');
+  extToggle.click();
+  await wait(200);
+  ok('extended: toggle reveals chord type tabs', g.state.chordsExtended && !extBox.hidden && extToggle.getAttribute('aria-pressed') === 'true');
+  const typeBtns = [...document.querySelectorAll('#cp-types .cp-type')];
+  ok('extended: five chord types are listed in Russian', typeBtns.length === 5 && typeBtns.map((b) => b.dataset.type).join(',') === 'bard,jazz,add,sept,ninth' && typeBtns.some((b) => b.textContent === 'Септаккорды') && typeBtns.some((b) => b.textContent === 'Нонаккорды'));
+
+  document.querySelector('#cp-types .cp-type[data-type="sept"]').click();
+  await wait(150);
+  const septChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('extended: seventh tab filters chips to seventh chords', g.state.chordType === 'sept' && septChips.includes('Cmaj7') && septChips.includes('Am7') && septChips.includes('G7') && septChips.length === 8 && document.querySelector('#cp-ext-chips .cp-chip[data-chord="Am"]') === null, { septChips });
+
+  document.querySelector('#cp-types .cp-type[data-type="ninth"]').click();
+  await wait(150);
+  const ninthChips = [...document.querySelectorAll('#cp-ext-chips .cp-chip')].map((b) => b.dataset.chord);
+  ok('extended: ninth tab shows ninth chords', ninthChips.includes('C9') && ninthChips.includes('Dm9') && ninthChips.length === 6, { ninthChips });
+
+  // select a high-position extended chord (barre at fret 5) and check markers + SVG
+  document.querySelector('#cp-types .cp-type[data-type="sept"]').click();
+  await wait(100);
+  document.querySelector('#cp-ext-chips .cp-chip[data-chord="Cmaj7"]').click();
+  await wait(900);
+  ok('extended: selecting Cmaj7 updates state, description and diagram', g.state.chord && g.state.chord.id === 'Cmaj7' && !!document.querySelector('#cp-diagram svg') && document.getElementById('cp-full').textContent.includes('септаккорд'));
+  const cmDot = g.chordViz.group.children[1] && g.chordViz.group.children[1].children.find((c) => c.geometry && c.geometry.type === 'SphereGeometry');
+  const cmStr = g.chordViz.stringPoint(1, g.chordViz.fretCenterY(3));
+  ok('extended: 3D marker for Cmaj7 sits on the A string, 3rd fret', !!cmDot && Math.abs(cmDot.position.x - cmStr.x) < 2 && Math.abs(cmDot.position.y - cmStr.y) < 2, {
+    dot: cmDot ? [Math.round(cmDot.position.x), Math.round(cmDot.position.y)] : null,
+  });
+  g.setChord('A7', { quiet: true });
+  await wait(300);
+  ok('extended: extended chords can be selected directly (A7)', g.state.chord.id === 'A7' && document.querySelector('#cp-diagram svg text.finger') !== null && g.chordViz.group.children.length === 6);
+
+  // high fret diagram shifts its position window (Dm9: barre at fret 5)
+  g.setChord('Dm9', { quiet: true });
+  await wait(300);
+  const svgHtml = document.querySelector('#cp-diagram').innerHTML;
+  ok('extended: high-position chord diagram shows shifted frets', g.state.chord.id === 'Dm9' && svgHtml.includes('class="barre"') && />5</.test(svgHtml) && !svgHtml.includes('class="nut"'));
+  const dm9Bar = g.chordViz.group.children.find((c) => c.children.some((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'));
+  ok('extended: high-fret barre renders in 3D', !!dm9Bar && !!dm9Bar.children.find((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'), { children: g.chordViz.group.children.length });
+
+  // framing with the extended mode open on desktop 1440x900
+  await wait(1100);
+  const pEl = document.getElementById('chords-panel');
+  const ppb = pEl.offsetTop + pEl.offsetHeight;
+  const freeNow = { l: pEl.offsetLeft + pEl.offsetWidth + 14, r: W - 14, t: 64, b: H - 76 };
+  let eMinX = 1e9, eMaxX = -1e9, eMinY = 1e9, eMaxY = -1e9;
+  for (const y of [-158, 820]) for (const x of [-158, 158]) for (const z of [-50, 64]) {
+    const p = proj(x, y, z);
+    eMinX = Math.min(eMinX, p[0]); eMaxX = Math.max(eMaxX, p[0]);
+    eMinY = Math.min(eMinY, p[1]); eMaxY = Math.max(eMaxY, p[1]);
+  }
+  ok('extended: panel fits viewport and guitar stays framed right of it', ppb <= H && eMinX >= freeNow.l - 2 && eMaxX <= freeNow.r + 2 && eMinY >= freeNow.t - 2 && eMaxY <= freeNow.b + 2, {
+    panelBottom: ppb, bbox: [eMinX, eMinY, eMaxX, eMaxY], free: freeNow,
+  });
+
+  ok('songs: extended library lists all songs with progressions', document.querySelectorAll('#cp-songs .cp-song').length === g.SONGS.length && g.SONGS.length >= 6 && document.querySelector('.cp-song[data-song="jazz"] small').textContent === 'Dm7 · G7 · Cmaj7' && document.querySelector('.cp-song[data-song="ninths"] small').textContent === 'C9 · Dm9 · Em9 · A9');
+  g.toggleSong(g.SONGS.find((s2) => s2.id === 'jazz'));
+  await wait(350);
+  const jazzPlaying = document.querySelector('.cp-song[data-song="jazz"]').classList.contains('playing');
+  const jazzChord = g.state.chord && g.state.chord.id;
+  g.stopSong();
+  ok('songs: jazz song plays its progression and stops', jazzPlaying && ['Dm7', 'G7', 'Cmaj7', 'Em7', 'A7'].includes(jazzChord) && !document.querySelector('.cp-song.playing'), { jazzChord });
+  g.toggleSong(g.SONGS.find((s2) => s2.id === 'blues'));
+  await wait(300);
+  const bluesChord = g.state.chord && g.state.chord.id;
+  g.toggleSong(g.SONGS.find((s2) => s2.id === 'blues'));
+  ok('songs: second click on the same song stops it', bluesChord === 'A7' && !document.querySelector('.cp-song.playing'), { bluesChord });
+
+  // RU/EN labels for new UI
+  g.setLang('en');
+  await wait(200);
+  ok('extended i18n: English type tabs and toggle label', document.querySelector('#cp-types .cp-type[data-type="sept"]').textContent === 'Sevenths' && document.getElementById('cp-ext-toggle').getAttribute('aria-label') === null && document.querySelector('#cp-ext-toggle .cp-ext-lbl').textContent === 'Extended' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Jazz ii–V–I' && document.querySelector('.cp-songs-label').textContent === 'Songs');
+  g.setChord('Cmaj7', { quiet: true });
+  await wait(200);
+  ok('extended i18n: English chord title/description for extended chords', document.getElementById('cp-full').textContent === 'C major seventh' && document.getElementById('cp-desc').textContent.startsWith('A major seventh'));
+  g.setLang('ru');
+  await wait(200);
+  ok('extended i18n: Russian labels restored', document.querySelector('#cp-types .cp-type[data-type="sept"]').textContent === 'Септаккорды' && document.querySelector('.cp-song[data-song="jazz"] .cp-song-title').textContent === 'Джазовый ii–V–I' && document.getElementById('cp-full').textContent.includes('септаккорд'));
+  extToggle.click();
+  await wait(150);
+  ok('extended: toggle hides extended controls again', !g.state.chordsExtended && extBox.hidden && document.getElementById('cp-ext-toggle').getAttribute('aria-pressed') === 'false');
+  g.setChord('C', { quiet: true });
+  await wait(200);
 
   g.closeChordPanel();
   await wait(300);

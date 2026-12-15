@@ -5,7 +5,7 @@ import { buildGuitar, DIM } from './model.js';
 import { PARTS, HOTSPOTS, VIEWS, PART_VIEW } from './content.js';
 import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
-import { CHORDS, SONGS, getChord, chordSVG } from './chords.js';
+import { CHORDS, CHORD_TYPES, BASIC_CHORDS, EXTENDED_CHORDS, SONGS, getChord, chordSVG } from './chords.js';
 import { createChordViz } from './chordviz.js';
 import { applyBasePose, chordPoseAt, CHORD_POSE, FRET_POSE } from './handed.js';
 import { createFretViz } from './fretviz.js';
@@ -198,6 +198,8 @@ const state = {
   smash: 0,
   chord: null,
   chordsOpen: false,
+  chordsExtended: false,
+  chordType: CHORD_TYPES[0],
   fretsOpen: false,
   playerPose: 'chords',             // 'chords' | 'frets' → which horizontal pose to use
   lastFret: null,                   // { stringIdx, fret, note } in fret-play mode
@@ -941,24 +943,82 @@ const cpDesc = $('#cp-desc');
 const cpFacts = $('#cp-facts');
 const cpStrBtn = $('#cp-strum');
 const cpSongsEl = $('#cp-songs');
+const cpExtToggle = $('#cp-ext-toggle');
+const cpExt = $('#cp-ext');
+const cpTypesEl = $('#cp-types');
+const cpExtChips = $('#cp-ext-chips');
 const chordsToggleBtn = document.querySelector('[data-action="chords"]');
-const KEY_TO_CHORD = Object.fromEntries(CHORDS.map((c) => [c.key, c.id]));
+const KEY_TO_CHORD = Object.fromEntries(BASIC_CHORDS.map((c) => [c.key, c.id]));
 
-CHORDS.forEach((c) => {
+function makeChip(c) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'cp-chip';
   b.dataset.chord = c.id;
   b.setAttribute('role', 'tab');
   b.innerHTML = `<span>${c.name}</span><kbd>${c.keyLabel}</kbd>`;
-  b.title = `${locChord(c).title} — ${c.keyLabel}`;
+  b.title = `${locChord(c).title}${c.keyLabel ? ` — ${c.keyLabel}` : ''}`;
   b.addEventListener('click', () => {
     audio.ensure?.();
     setChord(c.id, { strum: true });
   });
-  cpChips.appendChild(b);
-});
+  return b;
+}
+BASIC_CHORDS.forEach((c) => cpChips.appendChild(makeChip(c)));
 const chipEls = [...cpChips.querySelectorAll('.cp-chip')];
+const allChipEls = () => [...chordsPanel.querySelectorAll('.cp-chip')];
+
+// Extended chord types: tabs filter the ext-chord chips.
+CHORD_TYPES.forEach((type) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'cp-type';
+  b.dataset.type = type;
+  b.setAttribute('role', 'tab');
+  b.addEventListener('click', () => {
+    audio.ensure?.();
+    state.chordType = type;
+    renderExtChips();
+  });
+  cpTypesEl.appendChild(b);
+});
+const typeEls = [...cpTypesEl.querySelectorAll('.cp-type')];
+
+function renderExtChips() {
+  cpExtChips.innerHTML = '';
+  EXTENDED_CHORDS.filter((c) => c.type === state.chordType).forEach((c) => cpExtChips.appendChild(makeChip(c)));
+  typeEls.forEach((b) => {
+    const on = b.dataset.type === state.chordType;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.textContent = t(`chords.type.${b.dataset.type}`);
+    b.title = t(`chords.typeTip.${b.dataset.type}`);
+  });
+  syncChordUI();
+}
+
+function setExtendedMode(on, { reframe = true } = {}) {
+  state.chordsExtended = !!on;
+  chordsPanel.classList.toggle('extended', state.chordsExtended);
+  cpExt.hidden = !state.chordsExtended;
+  if (cpExtToggle) cpExtToggle.setAttribute('aria-pressed', state.chordsExtended ? 'true' : 'false');
+  if (state.chordsExtended) renderExtChips();
+  else syncChordUI();
+  if (reframe) reframeChordPanel();
+}
+function reframeChordPanel() {
+  if (!state.chordsOpen || !state.chordAutoFrame) return;
+  requestAnimationFrame(() => {
+    if (!state.chordsOpen || !state.chordAutoFrame) return;
+    if (state.fretsOpen || document.getElementById('frets-panel').classList.contains('open')) return;
+    const v = computeChordView();
+    setCamera(v.pos, v.target, { dur: 0.45, noOffset: true });
+  });
+}
+cpExtToggle?.addEventListener('click', () => {
+  audio.ensure?.();
+  setExtendedMode(!state.chordsExtended);
+});
 
 SONGS.forEach((song) => {
   const b = document.createElement('button');
@@ -975,6 +1035,14 @@ SONGS.forEach((song) => {
   cpSongsEl.appendChild(b);
 });
 const songEls = [...cpSongsEl.querySelectorAll('.cp-song')];
+
+function renderSongButton(song) {
+  const b = cpSongsEl.querySelector(`.cp-song[data-song="${song.id}"]`);
+  if (!b) return;
+  const ls = locSong(song);
+  b.innerHTML = `<span class="cp-song-play">▶</span><span class="cp-song-title">${ls.title}</span><small>${ls.subtitle}</small>`;
+  b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
+}
 
 let strumTimers = [];
 function vibrateString(i, strength = 0.8) {
@@ -1025,7 +1093,7 @@ function clearStrumTimers() {
 
 function syncChordUI() {
   const chord = state.chord;
-  chipEls.forEach((b) => {
+  allChipEls().forEach((b) => {
     const on = chord && b.dataset.chord === chord.id;
     b.classList.toggle('active', !!on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -1176,7 +1244,7 @@ function computeChordView(poseOverride, freeOverride) {
     const mid = (lo + hi) / 2;
     if (boundsAt(mid).ok) hi = mid; else lo = mid;
   }
-  const dist = hi * 1.0;
+  const dist = hi * 1.02;
   const b = boundsAt(dist);
   const tx = (b.txLow + b.txHigh) / 2;
   const ty = (b.tyLow + b.tyHigh) / 2;
@@ -1239,7 +1307,13 @@ function toggleSong(song) {
       syncChordUI();
       strumChord(chord, { velocity: 0.82, spread: 24 });
       // light up the matching chip while the chord rings
-      const chip = chipEls.find((b) => b.dataset.chord === cid);
+      if (chord.type && chord.type !== 'basic' && state.chordsExtended) {
+        if (state.chordType !== chord.type) {
+          state.chordType = chord.type;
+          renderExtChips();
+        }
+      }
+      const chip = allChipEls().find((b) => b.dataset.chord === cid);
       if (chip) { chip.classList.add('hit'); setTimeout(() => chip.classList.remove('hit'), 260); }
     }
     songRun.idx++;
@@ -1370,18 +1444,19 @@ function setLang(code) {
   // info panel (re-render in place)
   renderPanel(state.selected, { animate: false });
   // chords panel chips/songs/current chord
-  CHORDS.forEach((c) => {
+  BASIC_CHORDS.forEach((c) => {
     const chip = cpChips.querySelector(`.cp-chip[data-chord="${c.id}"]`);
     if (chip) chip.title = `${locChord(c).title} — ${c.keyLabel}`;
   });
-  SONGS.forEach((song) => {
-    const b = cpSongsEl.querySelector(`.cp-song[data-song="${song.id}"]`);
-    if (b) {
-      const ls = locSong(song);
-      b.innerHTML = `<span>▶</span><span>${ls.title}</span><small>${ls.subtitle}</small>`;
-      b.title = t('chords.playSongTitle', { title: ls.title, sub: ls.subtitle });
-    }
+  EXTENDED_CHORDS.forEach((c) => {
+    const chip = cpExtChips.querySelector(`.cp-chip[data-chord="${c.id}"]`);
+    if (chip) chip.title = locChord(c).title;
   });
+  typeEls.forEach((b) => {
+    b.textContent = t(`chords.type.${b.dataset.type}`);
+    b.title = t(`chords.typeTip.${b.dataset.type}`);
+  });
+  SONGS.forEach((song) => renderSongButton(song));
   if (state.chord) syncChordUI();
   if (state.fretsOpen && state.lastFret) showFretMark(state.lastFret.stringIdx, state.lastFret.fret);
   else if (fpReadout) fpReadout.textContent = t('frets.empty');
@@ -1567,4 +1642,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, SONGS, computeChordView, computeFretView, setLang, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, CHORD_TYPES, BASIC_CHORDS, EXTENDED_CHORDS, SONGS, computeChordView, computeFretView, setLang, setExtendedMode, setChordType: (t) => { state.chordType = t; renderExtChips(); }, get lang() { return lang; } };
