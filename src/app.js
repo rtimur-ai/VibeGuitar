@@ -333,8 +333,9 @@ controls.addEventListener('change', () => requestRender());
 // stopped interacting (and auto-rotate is off) flush it so the scene can go idle.
 let controlsSettleAt = 0;
 let controlsInteracting = false;
+let prevAutoRotOn = false;
 controls.addEventListener('start', () => { controlsInteracting = true; controlsSettleAt = 0; });
-controls.addEventListener('end', () => { controlsInteracting = false; controlsSettleAt = performance.now() + 1200; });
+controls.addEventListener('end', () => { controlsInteracting = false; controlsSettleAt = performance.now() + 600; });
 
 // ---------------------------------------------------------------------------
 // UI: hotspots
@@ -2366,7 +2367,8 @@ function animate() {
   applyChordPose(state.chordTilt);
 
   const autoRotOn = state.autoRotate && !tween.active && !state.cutaway && !isAutoRotateLocked();
-  if (controls.autoRotate && !autoRotOn) controlsSettleAt = performance.now() + 1000;
+  if (prevAutoRotOn && !autoRotOn) controlsSettleAt = performance.now() + 450;
+  prevAutoRotOn = autoRotOn;
   controls.autoRotate = autoRotOn;
   if (!autoRotOn && !controlsInteracting && controlsSettleAt && performance.now() >= controlsSettleAt) {
     controlsSettleAt = 0;
@@ -2398,7 +2400,7 @@ function animate() {
   if (updateStrings(dt, time)) busy = true;
   if (chordViz.update(dt, time, camera)) busy = true;
   if (fretViz.update(dt, time, camera)) busy = true;
-  if (destruction.update(dt)) { requestShadow(); busy = true; }
+  if (destruction.update(dt)) busy = true;
 
   // Safety net: detect camera or guitar changes that bypassed requestRender()
   // (debug API, tests writing camera/guitar transforms directly).
