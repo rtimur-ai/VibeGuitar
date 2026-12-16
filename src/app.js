@@ -248,6 +248,23 @@ const tween = {
 };
 const _v = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------
+// Render-on-demand
+// ---------------------------------------------------------------------------
+// The scene renders only when something changed: idle frames do zero GPU work.
+// requestRender() marks the current frame dirty until the next render.
+let renderDirty = true;
+let idleClass = '';
+function requestRender() {
+  renderDirty = true;
+}
+const _lastCamPos = new THREE.Vector3();
+const _lastCamQuat = new THREE.Quaternion();
+const _prevCamPos = new THREE.Vector3();
+const _prevCamQuat = new THREE.Quaternion();
+let _lastCamFov = camera.fov;
+let _lastCamAspect = camera.aspect;
 const _invGuitar = new THREE.Matrix4();
 guitar.updateMatrixWorld(true);
 _invGuitar.copy(guitar.matrixWorld).invert();
@@ -292,8 +309,10 @@ function setCamera(pos, target, { instant = false, dur = 1.1, noOffset = false }
     controls.target.copy(target);
     controls.update();
     tween.active = false;
+    requestRender();
     return;
   }
+  requestRender();
   tween.fromPos.copy(camera.position);
   tween.toPos.copy(pos);
   tween.fromTarget.copy(controls.target);
@@ -307,7 +326,15 @@ function setCamera(pos, target, { instant = false, dur = 1.1, noOffset = false }
 controls.addEventListener('start', () => {
   tween.active = false;
   if (state.autoRotate) setAutoRotate(false);
+  requestRender();
 });
+controls.addEventListener('change', () => requestRender());
+// OrbitControls' damping leaves a long exponential tail; once the user has
+// stopped interacting (and auto-rotate is off) flush it so the scene can go idle.
+let controlsSettleAt = 0;
+let controlsInteracting = false;
+controls.addEventListener('start', () => { controlsInteracting = true; controlsSettleAt = 0; });
+controls.addEventListener('end', () => { controlsInteracting = false; controlsSettleAt = performance.now() + 1200; });
 
 // ---------------------------------------------------------------------------
 // UI: hotspots
@@ -328,15 +355,15 @@ for (const h of HOTSPOTS) {
   const anchor = new THREE.Vector3(...h.pos);
   if (h.n) anchor.add(new THREE.Vector3(...h.n).multiplyScalar(22));
   else anchor.z += 22;
-  hotspotEls.set(h.id, { el, def: h, anchor, side: h.side });
+  hotspotEls.set(h.id, { el, def: h, anchor, side: h.side, tf: '', visible: null, active: null });
   hotspotsLayer.appendChild(el);
 }
 
 const _proj = new THREE.Vector3();
 function updateHotspots() {
   const w = window.innerWidth, h = window.innerHeight;
-  const camPos = camera.position;
-  for (const [id, { el, def, anchor }] of hotspotEls) {
+  for (const [id, rec] of hotspotEls) {
+    const { el, def, anchor } = rec;
     const world = _v.copy(anchor).applyMatrix4(guitar.matrixWorld);
     world.project(camera);
     const x = (world.x * 0.5 + 0.5) * w;
@@ -352,10 +379,18 @@ function updateHotspots() {
     if (id === 'bridge' && state.cutT > 0.5) visible = false;
     if (destruction.isHotspotHidden(id)) visible = false;
     if (state.chordsOpen || state.fretsOpen) visible = false;
-    el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    el.classList.toggle('hidden', !visible);
-    el.classList.toggle('active', state.selected === id);
-    el.style.pointerEvents = visible ? 'auto' : 'none';
+    const tf = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    const active = state.selected === id;
+    if (rec.tf !== tf) { rec.tf = tf; el.style.transform = tf; }
+    if (rec.visible !== visible) {
+      rec.visible = visible;
+      el.classList.toggle('hidden', !visible);
+      el.style.pointerEvents = visible ? 'auto' : 'none';
+    }
+    if (rec.active !== active) {
+      rec.active = active;
+      el.classList.toggle('active', active);
+    }
   }
 }
 
@@ -370,7 +405,9 @@ const panelText = $('#panel-text');
 const panelFacts = $('#panel-facts');
 let order = ['overview', ...HOTSPOTS.map((h) => h.id)];
 
-function renderPanel(id, { animate = true } = {}) {
+function renderPanel(id, {
+animate = true } = {}) {
+  requestRender();
   const data = locParts(id) || locParts('overview');
   const apply = () => {
     panelEyebrow.textContent = data.eyebrow;
@@ -463,7 +500,9 @@ function retuneString(strIdx) {
 const vibrations = new Array(6).fill(0);
 const vibrAmp = new Array(6).fill(0);
 
-function pluckString(i, { fret = 0, velocity = 0.9 } = {}) {
+function pluckString(i, {
+fret = 0, velocity = 0.9 } = {}) {
+  requestRender();
   if (state.broken[i] || state.destroyed) return;
   // A pressed chord overrides fretting: muted strings stay silent, open ones sound open.
   if (state.chord && state.chord.frets) {
@@ -483,7 +522,9 @@ function pluckString(i, { fret = 0, velocity = 0.9 } = {}) {
   setTimeout(() => btn.classList.remove('plucked'), 220);
 }
 
-function breakString(i, { silent = false } = {}) {
+function breakString(i, {
+silent = false } = {}) {
+  requestRender();
   if (state.broken[i]) return;
   state.broken[i] = true;
   vibrAmp[i] = 0;
@@ -508,6 +549,7 @@ function breakString(i, { silent = false } = {}) {
 }
 
 function restringString(i) {
+  requestRender();
   if (!state.broken[i] || state.destroyed) return;
   state.broken[i] = false;
   state.tuningCents[i] = 0;
@@ -546,6 +588,7 @@ function toast(msg) {
 const dangleT = new Array(6).fill(0);
 
 function updateStrings(dt, time) {
+  let active = false;
   for (let i = 0; i < 6; i++) {
     // springy swing of the broken ends
     const dg = P.stringDangles && P.stringDangles[i];
@@ -556,10 +599,12 @@ function updateStrings(dt, time) {
       dg.nut.rotation.z = swing;
       dg.nut.rotation.x = swing * 0.35;
       dg.saddle.rotation.z = -swing * 0.8;
+      active = true;
     } else if (dg && dangleT[i] >= 2.2) {
       dangleT[i] = 0;
       dg.nut.rotation.set(0, 0, 0);
       dg.saddle.rotation.set(0, 0, 0);
+      active = true;
     }
 
     const mesh = P.strings[i];
@@ -568,6 +613,7 @@ function updateStrings(dt, time) {
     if (amp <= 0.0005) continue;
     vibrAmp[i] *= Math.exp(-dt * 3.0);
     if (vibrAmp[i] < 0.0005) { vibrAmp[i] = 0; amp = 0; }
+    active = true;
     const pos = mesh.geometry.attributes.position;
     const base = mesh.userData.basePos;
     const arr = pos.array;
@@ -582,6 +628,7 @@ function updateStrings(dt, time) {
     }
     pos.needsUpdate = true;
     mesh.geometry.computeVertexNormals();
+    if (!active) active = amp > 0;
   }
   // tuners spin smoothly toward their target angle
   for (let i = 0; i < 6; i++) {
@@ -593,8 +640,10 @@ function updateStrings(dt, time) {
       const next = cur + (target - cur) * Math.min(1, dt * 10);
       if (t.wheel) t.wheel.rotation.x = next;
       if (t.roller) t.roller.rotation.x = next;
+      active = true;
     }
   }
+  return active;
 }
 
 // Body "breathing" resonance on pluck (very subtle)
@@ -606,7 +655,9 @@ function pulseBody(strength = 0.5) {
 // ---------------------------------------------------------------------------
 // Selection & view logic
 // ---------------------------------------------------------------------------
-function selectPart(id, { fromView = false, dur = 1.2, instant = false } = {}) {
+function selectPart(id, {
+fromView = false, dur = 1.2, instant = false } = {}) {
+  requestRender();
   if (!PARTS[id]) id = 'overview';
   state.selected = id;
   renderPanel(id, { animate: !instant });
@@ -654,7 +705,9 @@ viewButtons.forEach((b) => b.addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 // Cutaway (top layer fading out)
 // ---------------------------------------------------------------------------
-function toggleCutaway(force, { instant = false } = {}) {
+function toggleCutaway(force, {
+instant = false } = {}) {
+  requestRender();
   state.cutaway = force !== undefined ? force : !state.cutaway;
   state.cutFrom = state.cutT;
   state.cutStart = performance.now();
@@ -675,6 +728,7 @@ function toggleCutaway(force, { instant = false } = {}) {
 }
 
 function fadeMaterialsTo(v) {
+  requestRender();
   const setAll = (mat, val, base = 1) => {
     if (!mat) return;
     mat.opacity = val;
@@ -718,6 +772,7 @@ function syncRotateButtons() {
   });
 }
 function setAutoRotate(on) {
+  requestRender();
   if (on && isAutoRotateLocked()) on = false;
   state.autoRotate = on;
   state.autoRotateTouched = true;
@@ -940,8 +995,15 @@ function fretFromY(localY) {
   return clamp(n, 0, 19);
 }
 
-renderer.domElement.addEventListener('pointermove', (e) => {
-  if (tunerDrag) return;
+// Hover picking is a full raycast; coalesce pointermove events to one pick per
+// animation frame so moving the mouse never does redundant work.
+let hoverEvent = null;
+let hoverRaf = 0;
+function updateHover() {
+  hoverRaf = 0;
+  const e = hoverEvent;
+  hoverEvent = null;
+  if (!e || tunerDrag) return;
   const hits = pickAt(e);
   const hoverString = hits.some((h) => h.object.userData.isStringHit && !state.broken[h.object.userData.stringIndex]);
   const hoverTuner = hits.some((h) => h.object.userData.tunerString !== undefined);
@@ -950,6 +1012,11 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const hoverPart = !state.destroyed && hits.some((h) => meshToId.has(h.object) && meshToId.get(h.object) !== 'string');
   stage.classList.toggle('is-pointing', hoverString || hoverPart || hoverTuner || hoverFret || hoverCustom);
   stage.classList.toggle('is-tuner', hoverTuner);
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (tunerDrag) return;
+  hoverEvent = e;
+  if (!hoverRaf) hoverRaf = requestAnimationFrame(updateHover);
 });
 
 // Hovering the string hit proxy shouldn't block orbit; pointermove is passive.
@@ -1013,6 +1080,7 @@ function onResize() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  requestRender();
   layoutDock();
   if ((state.chordsOpen || state.fretsOpen) && state.chordAutoFrame) {
     requestAnimationFrame(() => {
@@ -1213,6 +1281,7 @@ cpExtChips?.addEventListener('click', (e) => {
 });
 
 function setExtendedMode(on, { reframe = true } = {}) {
+  requestRender();
   if (on && state.customMode) exitCustomMode();
   state.chordsExtended = !!on;
   chordsPanel.classList.toggle('extended', state.chordsExtended);
@@ -1316,7 +1385,9 @@ function voicingButtonsHTML(chord) {
     return `<button type="button" class="cp-voicing-btn ${v.open ? 'open' : 'closed'}${i === cur ? ' active' : ''}" data-voicing="${i}" role="tab" aria-selected="${i === cur ? 'true' : 'false'}" title="${tip}" aria-label="${tip}">${range}</button>`;
   }).join('');
 }
-function selectVoicing(idx, { strum = false, quiet = true } = {}) {
+function selectVoicing(idx, {
+strum = false, quiet = true } = {}) {
+  requestRender();
   const chord = state.chord;
   if (!chord || !chord.voicings || !chord.voicings.length) return null;
   const base = getChord(chord.id);
@@ -1383,7 +1454,9 @@ function syncChordUI() {
   }
 }
 
-function setChord(id, { strum = false, up = false, quiet = false } = {}) {
+function setChord(id, {
+strum = false, up = false, quiet = false } = {}) {
+  requestRender();
   if (state.fretsOpen) closeFretPlay({ restoreCamera: false, skipPose: true });
   if (state.customMode) exitCustomMode({ silent: true });
   if (!state.chordsOpen) openChordPanel(true);
@@ -1449,6 +1522,7 @@ function applyChordPose(t) {
   guitar.position.set(p.px, p.py, p.pz);
 }
 function setChordTilt(v) {
+  requestRender();
   state.chordTiltFrom = state.chordTilt;
   state.chordTiltTarget = v;
   state.chordTiltStart = performance.now();
@@ -1555,6 +1629,7 @@ function closeChordPanel({ restoreCamera = true, skipPose = false } = {}) {
 }
 
 function toggleChordPanel() {
+  requestRender();
   if (state.chordsOpen) closeChordPanel();
   else openChordPanel(true);
 }
@@ -1805,7 +1880,9 @@ function renderCustomVariants(chord, isEmpty) {
   });
 }
 
-function applyCustomFrets(frets, { quiet = false, animate = false } = {}) {
+function applyCustomFrets(frets, {
+quiet = false, animate = false } = {}) {
+  requestRender();
   const f = customFretsCopy(frets);
   state.customFrets = f;
   if (state.customViewStart != null) {
@@ -1867,6 +1944,7 @@ function shiftCustomWindow(delta) {
 }
 
 function enterCustomMode() {
+  requestRender();
   if (state.destroyed) { toast(t('toast.destroyed')); return; }
   if (!state.chordsOpen) openChordPanel(true);
   if (state.chordsExtended) setExtendedMode(false, { reframe: false });
@@ -1889,7 +1967,9 @@ function enterCustomMode() {
   reframeChordPanel();
 }
 
-function exitCustomMode({ silent = false } = {}) {
+function exitCustomMode({
+silent = false } = {}) {
+  requestRender();
   if (!state.customMode) return;
   state.customMode = false;
   document.body.classList.remove('chords-custom');
@@ -2089,6 +2169,7 @@ $('#fp-close')?.addEventListener('click', () => closeFretPlay());
 // ---------------------------------------------------------------------------
 const langButtons = [...document.querySelectorAll('.lang-btn')];
 function setLang(code) {
+  requestRender();
   if (!LOCALES[code]) return;
   lang = code;
   document.documentElement.lang = code;
@@ -2207,11 +2288,13 @@ renderPanel('overview', { animate: false });
       syncSmashButtons();
     },
     onStateChange: () => { syncSmashButtons(); },
+    requestRender: () => { requestRender(); },
   },
 });
 
 const smashButtons = [...document.querySelectorAll('[data-smash]')];
 function syncSmashButtons() {
+  requestRender();
   smashButtons.forEach((b) => {
     const n = Number(b.dataset.smash);
     b.classList.toggle('active', n === destruction.stage && n > 0);
@@ -2220,6 +2303,7 @@ function syncSmashButtons() {
   document.body.classList.toggle('is-smashed', destruction.stage > 0);
 }
 function applySmash(n) {
+  requestRender();
   if (n === destruction.stage && n > 0) { destruction.setStage(0); return; }
   destruction.setStage(n);
   if (n > 0) {
@@ -2236,10 +2320,15 @@ syncSmashButtons();
 const clock = new THREE.Clock();
 let started = false;
 
+const _lastGtr = new Float32Array(16);
+let gtrInit = false;
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const time = clock.elapsedTime;
+
+  let busy = false;
 
   // camera tween
   if (tween.active) {
@@ -2248,6 +2337,7 @@ function animate() {
     camera.position.lerpVectors(tween.fromPos, tween.toPos, k);
     controls.target.lerpVectors(tween.fromTarget, tween.toTarget, k);
     if (tween.t >= 1) tween.active = false;
+    busy = true;
   }
 
   // cutaway transition (wall-clock based so slow devices finish on schedule)
@@ -2259,6 +2349,7 @@ function animate() {
     state.cutT = state.cutFrom + (target - state.cutFrom) * k;
     if (k >= 1) { state.cutT = target; state.cutStart = 0; state.cutFrom = target; }
     fadeMaterialsTo(1 - state.cutT);
+    busy = true;
   }
 
   // chord-mode pose: guitar swings on its pivot and rolls its top toward the player
@@ -2270,11 +2361,29 @@ function animate() {
     const e = easeInOut(k);
     state.chordTilt = state.chordTiltFrom + (tiltTarget - state.chordTiltFrom) * e;
     if (k >= 1) { state.chordTilt = tiltTarget; state.chordTiltStart = 0; state.chordTiltFrom = tiltTarget; }
+    busy = true;
   }
   applyChordPose(state.chordTilt);
 
-  controls.autoRotate = state.autoRotate && !tween.active && !state.cutaway && !isAutoRotateLocked();
+  const autoRotOn = state.autoRotate && !tween.active && !state.cutaway && !isAutoRotateLocked();
+  if (controls.autoRotate && !autoRotOn) controlsSettleAt = performance.now() + 1000;
+  controls.autoRotate = autoRotOn;
+  if (!autoRotOn && !controlsInteracting && controlsSettleAt && performance.now() >= controlsSettleAt) {
+    controlsSettleAt = 0;
+    const wasDamping = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = wasDamping;
+  }
+  // OrbitControls' damping leaves an infinitesimal residual that decays forever;
+  // treat sub-visible camera drift as settled so idle frames do zero GPU work.
+  _prevCamPos.copy(camera.position);
+  _prevCamQuat.copy(camera.quaternion);
   controls.update();
+  if (camera.position.distanceToSquared(_prevCamPos) > 0.01 ||
+      8 * (1 - Math.abs(camera.quaternion.dot(_prevCamQuat))) > 1e-8) {
+    busy = true;
+  }
 
   // keep the soft camera light slightly above-right of the viewer
   _camDir.copy(camera.position).sub(controls.target).normalize();
@@ -2286,11 +2395,36 @@ function animate() {
   // adaptive: rotate a bit faster than orbit default for pleasant showcase
   if (controls.autoRotate) controls.autoRotateSpeed = 0.55;
 
-  updateStrings(dt, time);
-  chordViz.update(dt, time, camera);
-  fretViz.update(dt, time, camera);
-  destruction.update(dt);
-  updateHotspots();
+  if (updateStrings(dt, time)) busy = true;
+  if (chordViz.update(dt, time, camera)) busy = true;
+  if (fretViz.update(dt, time, camera)) busy = true;
+  if (destruction.update(dt)) { requestShadow(); busy = true; }
+
+  // Safety net: detect camera or guitar changes that bypassed requestRender()
+  // (debug API, tests writing camera/guitar transforms directly).
+  camera.updateMatrixWorld();
+  if (_lastCamPos.distanceToSquared(camera.position) > 0.01 ||
+      8 * (1 - Math.abs(camera.quaternion.dot(_lastCamQuat))) > 1e-8 ||
+      camera.fov !== _lastCamFov || camera.aspect !== _lastCamAspect) {
+    _lastCamPos.copy(camera.position);
+    _lastCamQuat.copy(camera.quaternion);
+    _lastCamFov = camera.fov;
+    _lastCamAspect = camera.aspect;
+    renderDirty = true;
+  }
+  guitar.updateMatrixWorld();
+  if (!gtrInit) {
+    gtrInit = true;
+    _lastGtr.set(guitar.matrixWorld.elements);
+  } else {
+    const el = guitar.matrixWorld.elements;
+    for (let i = 0; i < 16; i++) {
+      if (el[i] !== _lastGtr[i]) {
+        _lastGtr.set(el);
+          break;
+      }
+    }
+  }
 
   // camera shake on impacts (applied only for the render, controls keep stable state)
   let shakeActive = false;
@@ -2301,9 +2435,23 @@ function animate() {
     _v.set(Math.sin(time * 87) * a, Math.sin(time * 113 + 1.3) * a, 0);
     camera.position.add(_v);
     shakeActive = true;
+    busy = true;
   }
-  renderer.render(scene, camera);
+
+  const needRender = renderDirty || busy;
+  if (needRender) {
+    updateHotspots();
+    renderer.render(scene, camera);
+    renderDirty = false;
+  }
   if (shakeActive) camera.position.sub(_v);
+
+  const idleNow = !needRender && !busy;
+  const nextIdle = idleNow && !tween.active && shake.t >= shake.dur;
+  if (idleClass !== String(nextIdle)) {
+    idleClass = String(nextIdle);
+    document.body.classList.toggle('gpu-idle', nextIdle);
+  }
 
   if (!started) {
     started = true;
@@ -2323,4 +2471,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, recognizeChord, openCustomChord: () => { if (!state.customMode) enterCustomMode(); return state.chord; }, closeCustomChord: () => { if (state.customMode) exitCustomMode(); return state.chord; }, toggleCustomMode, setCustomFret: (s, f, opts) => setCustomFret(s, f, opts), editCustomFret: (s, f) => editCustomFret(s, f), toggleCustomHead: (s) => toggleCustomHead(s), setCustomFrets: (frets) => applyCustomFrets(frets, { animate: false }), clearCustomChord: () => clearCustomChord(), getCustomChord: () => (state.customMode ? state.chord : null), getCustomMatch: () => state.customMatch, getCustomVariants: () => state.customVariants, playCustomChord: () => playCustomChord(), pickCustomChord: () => pickMatchedCustomChord(), pickCustomVariant: (id) => pickCustomChordId(id), recognizeChordVariants, setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, renderer, requestRender, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, recognizeChord, openCustomChord: () => { if (!state.customMode) enterCustomMode(); return state.chord; }, closeCustomChord: () => { if (state.customMode) exitCustomMode(); return state.chord; }, toggleCustomMode, setCustomFret: (s, f, opts) => setCustomFret(s, f, opts), editCustomFret: (s, f) => editCustomFret(s, f), toggleCustomHead: (s) => toggleCustomHead(s), setCustomFrets: (frets) => applyCustomFrets(frets, { animate: false }), clearCustomChord: () => clearCustomChord(), getCustomChord: () => (state.customMode ? state.chord : null), getCustomMatch: () => state.customMatch, getCustomVariants: () => state.customVariants, playCustomChord: () => playCustomChord(), pickCustomChord: () => pickMatchedCustomChord(), pickCustomVariant: (id) => pickCustomChordId(id), recognizeChordVariants, setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };

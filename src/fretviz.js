@@ -119,7 +119,7 @@ export function createFretViz({ guitar, D, P }) {
     group.add(g);
     current = {
       group: g, stringIdx, fret, note, dot, ring, label, t: 0,
-      open, cell, bar,
+      open, cell, bar, settleAt: performance.now() + 2400,
     };
     dot.scale.setScalar(0.001);
     label.scale.setScalar(0.001);
@@ -128,7 +128,7 @@ export function createFretViz({ guitar, D, P }) {
   const _qInv = new THREE.Quaternion();
   const _qCam = new THREE.Quaternion();
   function update(dt, time, camera) {
-    if (!current) return;
+    if (!current) return false;
     if (camera) {
       guitar.getWorldQuaternion(_qInv).invert();
       camera.getWorldQuaternion(_qCam);
@@ -140,9 +140,16 @@ export function createFretViz({ guitar, D, P }) {
       const e = 1 - Math.pow(1 - current.t, 3);
       current.dot.scale.setScalar(Math.max(0.001, e));
       current.label.scale.setScalar(Math.max(0.001, e));
-    } else {
-      current.dot.scale.setScalar(1 + Math.sin(time * 4.2) * 0.05);
+      return true;
     }
+    // The dot pulses gently for a moment after the mark appears, then settles
+    // so an idle fret-play view can stop re-rendering.
+    if (performance.now() < current.settleAt) {
+      current.dot.scale.setScalar(1 + Math.sin(time * 4.2) * 0.05);
+      return true;
+    }
+    if (current.dot.scale.x !== 1) current.dot.scale.setScalar(1);
+    return false;
   }
 
   return {
