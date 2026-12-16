@@ -6,7 +6,7 @@ import { PARTS, HOTSPOTS, VIEWS, PART_VIEW } from './content.js';
 import { GuitarAudio, STRING_AUDIO } from './audio.js';
 import { createDestruction } from './destroy.js';
 import { CHORDS, BASIC_CHORDS, SONGS, getChord, chordSVG } from './chords.js';
-import { ROOTS, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, chordMeta, parseChordId, qualitiesFor, bucketCounts, chordBucket, recognizeChord } from './chordgen.js';
+import { ROOTS, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, chordMeta, parseChordId, qualitiesFor, bucketCounts, chordBucket, recognizeChord, recognizeChordVariants, assignFingers } from './chordgen.js';
 import { APP_VERSION } from './version.js';
 import { createChordViz } from './chordviz.js';
 import { applyBasePose, chordPoseAt, CHORD_POSE, FRET_POSE } from './handed.js';
@@ -219,6 +219,7 @@ const state = {
   customMode: false,
   customFrets: [-1, -1, -1, -1, -1, -1],
   customMatch: null,
+  customVariants: [],
   customViewStart: null,
   customReturnId: null,
   chordRoot: 'C',
@@ -1058,6 +1059,7 @@ const cpCustomMatch = $('#cp-custom-match');
 const cpCustomPrev = $('#cp-custom-prev');
 const cpCustomNext = $('#cp-custom-next');
 const cpCustomWindow = $('#cp-custom-window');
+const cpCustomVariants = $('#cp-custom-variants');
 const chordsToggleBtn = document.querySelector('[data-action="chords"]');
 const KEY_TO_CHORD = Object.fromEntries(BASIC_CHORDS.map((c) => [c.key, c.id]));
 
@@ -1667,15 +1669,18 @@ function chordToneNames(pcs, rootPc) {
 // a library chord we borrow its metadata (root, quality, tones, name).
 function buildCustomChord(frets = state.customFrets) {
   const f = customFretsCopy(frets);
-  const match = recognizeChord(f, { basicIds: BASIC_CHORD_IDS });
+  const variants = recognizeChordVariants(f, { basicIds: BASIC_CHORD_IDS });
+  const match = variants ? variants.best : null;
   state.customMatch = match;
+  state.customVariants = variants ? variants.alternatives : [];
+  const fa = assignFingers(f);
   const base = {
     id: '__custom__',
     custom: true,
     frets: f,
-    fingers: customFingers(f),
-    barre: 0,
-    barreSpan: null,
+    fingers: fa ? fa.fingers : customFingers(f),
+    barre: fa ? fa.barre : 0,
+    barreSpan: fa ? fa.span : null,
     voicings: [],
     bassString: f.findIndex((v) => v >= 0),
     name: match ? match.name : t('chords.customUnknown'),
@@ -1683,6 +1688,7 @@ function buildCustomChord(frets = state.customFrets) {
     rootPc: match ? match.rootPc : null,
     quality: match ? match.qualityId : null,
     generated: false,
+    matchedAlternatives: state.customVariants,
   };
   if (match) {
     const lib = getChord(match.id);
@@ -1761,6 +1767,42 @@ function renderCustomEditorUI(chord) {
   if (cpCustomWindow) cpCustomWindow.textContent = t('chords.customWindow', { a: start, b: start + 3 });
   if (cpCustomPrev) cpCustomPrev.disabled = start <= 1;
   if (cpCustomNext) cpCustomNext.disabled = start >= 16;
+  renderCustomVariants(chord, isEmpty);
+}
+
+function variantNoteText(v) {
+  const missing = (v.missingDegrees || []).map((m) => m.degree);
+  return missing.length ? t('chords.customMissingDegrees', { degrees: missing.join(', ') }) : '';
+}
+
+function renderCustomVariants(chord, isEmpty) {
+  if (!cpCustomVariants) return;
+  cpCustomVariants.innerHTML = '';
+  const variants = !isEmpty && chord.matchedId ? (chord.matchedAlternatives || []) : [];
+  cpCustomVariants.hidden = !variants.length;
+  if (!variants.length) return;
+  const label = document.createElement('span');
+  label.className = 'cp-custom-variants-label';
+  label.textContent = t('chords.customAlsoFits');
+  cpCustomVariants.appendChild(label);
+  variants.forEach((v) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cp-custom-variant';
+    btn.dataset.chord = v.id;
+    const name = document.createElement('b');
+    name.textContent = v.name;
+    btn.appendChild(name);
+    const note = variantNoteText(v);
+    if (note) {
+      const small = document.createElement('small');
+      small.textContent = note;
+      btn.appendChild(small);
+    }
+    btn.title = note ? t('chords.customVariantTitle', { name: v.name, note }) : v.name;
+    btn.addEventListener('click', () => pickCustomChordId(v.id));
+    cpCustomVariants.appendChild(btn);
+  });
 }
 
 function applyCustomFrets(frets, { quiet = false, animate = false } = {}) {
@@ -1856,6 +1898,7 @@ function exitCustomMode({ silent = false } = {}) {
   if (cpCustomToggle) cpCustomToggle.setAttribute('aria-pressed', 'false');
   chordViz.setEditable(false);
   state.customMatch = null;
+  state.customVariants = [];
   state.customViewStart = null;
   const backId = state.customReturnId && getChord(state.customReturnId) ? state.customReturnId : CHORDS[0].id;
   state.customReturnId = null;
@@ -1884,12 +1927,17 @@ function playCustomChord() {
   return strumChord(state.chord, { velocity: 0.9, spread: 26 });
 }
 
+function pickCustomChordId(id) {
+  if (!id) return null;
+  audio.ensure?.();
+  if (state.customMode) exitCustomMode({ silent: true });
+  return setChord(id, { strum: true });
+}
+
 function pickMatchedCustomChord() {
   const match = state.customMatch;
   if (!match) return null;
-  audio.ensure?.();
-  if (state.customMode) exitCustomMode({ silent: true });
-  return setChord(match.id, { strum: true });
+  return pickCustomChordId(match.id);
 }
 
 if (cpCustomToggle) cpCustomToggle.addEventListener('click', () => toggleCustomMode());
@@ -2275,4 +2323,4 @@ goToView('overview', { instant: true });
 animate();
 
 // Expose debug hooks
-window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, recognizeChord, openCustomChord: () => { if (!state.customMode) enterCustomMode(); return state.chord; }, closeCustomChord: () => { if (state.customMode) exitCustomMode(); return state.chord; }, toggleCustomMode, setCustomFret: (s, f, opts) => setCustomFret(s, f, opts), editCustomFret: (s, f) => editCustomFret(s, f), toggleCustomHead: (s) => toggleCustomHead(s), setCustomFrets: (frets) => applyCustomFrets(frets, { animate: false }), clearCustomChord: () => clearCustomChord(), getCustomChord: () => (state.customMode ? state.chord : null), getCustomMatch: () => state.customMatch, playCustomChord: () => playCustomChord(), pickCustomChord: () => pickMatchedCustomChord(), setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };
+window.__guitar = { scene, camera, controls, guitar, selectPart, toggleCutaway, pluckString, breakString, restringString, setTunerCents, tunerState, state, audio, destruction, applySmash, chordViz, fretViz, setChord, strumChord, openChordPanel, closeChordPanel, toggleChordPanel, openFretPlay, closeFretPlay, toggleFretPlay, noteAt, toggleSong, stopSong, CHORDS, BASIC_CHORDS, SONGS, ROOTS, computeChordView, computeFretView, setLang, setExtendedMode, setVoicing: selectVoicing, getChord, recognizeChord, openCustomChord: () => { if (!state.customMode) enterCustomMode(); return state.chord; }, closeCustomChord: () => { if (state.customMode) exitCustomMode(); return state.chord; }, toggleCustomMode, setCustomFret: (s, f, opts) => setCustomFret(s, f, opts), editCustomFret: (s, f) => editCustomFret(s, f), toggleCustomHead: (s) => toggleCustomHead(s), setCustomFrets: (frets) => applyCustomFrets(frets, { animate: false }), clearCustomChord: () => clearCustomChord(), getCustomChord: () => (state.customMode ? state.chord : null), getCustomMatch: () => state.customMatch, getCustomVariants: () => state.customVariants, playCustomChord: () => playCustomChord(), pickCustomChord: () => pickMatchedCustomChord(), pickCustomVariant: (id) => pickCustomChordId(id), recognizeChordVariants, setBuilder: (root, category, fn) => { if (root) state.chordRoot = root; if (category) state.chordCategory = category; if (fn) state.chordFunction = fn; renderBuilder(); }, APP_VERSION, CHORD_CATEGORIES, CHORD_FUNCTIONS, CHORD_QUALITIES, get lang() { return lang; } };

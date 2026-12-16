@@ -231,7 +231,13 @@ export function chordSVG(chord, opts = {}) {
         if (chord.barreSpan) span.push(chord.barreSpan[0], chord.barreSpan[1]);
         else for (let k = 0; k < 6; k++) if (chord.frets[k] >= chord.barre) span.push(k);
         const mid = ((span.length ? Math.min(...span) : 0) + (span.length ? Math.max(...span) : 5)) / 2;
-        if (i === Math.min(...span)) body.push(`<text class="finger barre-label" x="${strX(mid)}" y="${y + 3.4}">1</text>`);
+        let barreFinger = 1;
+        if (chord.fingers) {
+          for (let k = Math.min(...span); k <= Math.max(...span); k++) {
+            if (chord.frets[k] === chord.barre && chord.fingers[k] > 0) { barreFinger = chord.fingers[k]; break; }
+          }
+        }
+        if (i === Math.min(...span)) body.push(`<text class="finger barre-label" x="${strX(mid)}" y="${y + 3.4}">${barreFinger}</text>`);
       }
     }
   }

@@ -129,26 +129,15 @@ export function chordDisplayName(rootId, qualityId) {
   return rootDisplay(root) + CHORD_QUALITIES[qualityId].disp;
 }
 
-// Identify a chord from six fret positions (0 = open, -1 = muted).
-// Matching is by pitch-class content: the sounding notes must be a subset of
-// the chord's tones, the root and every non-optional degree must be present
-// (the perfect fifth may also be left out of a voicing, as is common on the
-// guitar). Ties prefer an exact set of tones, a root in the bass, simpler
-// qualities and basic chords (when basicIds is supplied).
-export function recognizeChord(frets, opts = {}) {
-  if (!Array.isArray(frets) || frets.length !== 6) return null;
-  const observed = new Set();
-  let bassPc = null;
-  for (let i = 0; i < 6; i++) {
-    const f = frets[i];
-    if (typeof f !== 'number' || !Number.isFinite(f) || f < 0) continue;
-    const pc = (OPEN_PC[i] + Math.round(f)) % 12;
-    observed.add(pc);
-    if (bassPc === null) bassPc = pc;
-  }
-  if (!observed.size) return null;
-  const basicIds = opts.basicIds || null;
-  let best = null;
+// Score every library chord that can describe the sounding pitch classes.
+// The notes must be a subset of the chord's tones, the root and every
+// non-optional degree must be present (the perfect fifth may also be left out
+// of seventh/extended voicings, as is common on the guitar). Each candidate
+// carries the degrees the voicing leaves out so the UI can explain partial
+// grips (e.g. B-D-E-A reads as E7sus4, with Bm11 a close alternative that
+// lacks its fifth and ninth).
+function matchCandidates(observed, bassPc, basicIds) {
+  const candidates = [];
   let qi = 0;
   for (const [qid, q] of Object.entries(CHORD_QUALITIES)) {
     qi++;
@@ -161,17 +150,17 @@ export function recognizeChord(frets, opts = {}) {
       let foreign = false;
       for (const pc of observed) if (!allPcs.has(pc)) { foreign = true; break; }
       if (foreign) continue;
-      const required = [];
       let requiredOk = true;
+      const missing = [];
       for (let k = 0; k < ivMods.length; k++) {
         const iv = ivMods[k];
         const pc = (root.pc + iv) % 12;
         // the fifth is commonly dropped from seventh/extended shapes (shells)
         const fifthOptional = iv === 7 && q.intervals.length >= 4;
         const optional = optDeg.has(degNums[k]) || fifthOptional;
-        if (optional) continue;
-        if (!observed.has(pc)) { requiredOk = false; break; }
-        required.push(pc);
+        if (observed.has(pc)) continue;
+        if (!optional) { requiredOk = false; break; }
+        missing.push({ degree: q.degrees[k], tone: spellInterval(root, q.intervals[k], q.degrees[k]) });
       }
       if (!requiredOk) continue;
       let score = 0;
@@ -185,21 +174,48 @@ export function recognizeChord(frets, opts = {}) {
       const id = root.id + q.suffix;
       if (basicIds && basicIds.has(id)) score += 15;
       score -= qi * 0.01;
-      if (!best || score > best.score) {
-        best = {
-          id,
-          rootId: root.id,
-          qualityId: qid,
-          rootPc: root.pc,
-          name: chordDisplayName(root.id, qid),
-          score,
-          exact,
-          bassIsRoot: bassPc === root.pc,
-        };
-      }
+      candidates.push({
+        id,
+        rootId: root.id,
+        qualityId: qid,
+        rootPc: root.pc,
+        name: chordDisplayName(root.id, qid),
+        score,
+        exact,
+        bassIsRoot: bassPc === root.pc,
+        missingDegrees: missing,
+      });
     }
   }
-  return best;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates;
+}
+
+export function recognizeChord(frets, opts = {}) {
+  const res = recognizeChordVariants(frets, opts);
+  return res ? res.best : null;
+}
+
+// All plausible readings of a voicing: `best` is the primary match (same
+// result as the old recognizeChord) and `alternatives` lists other library
+// chords that also contain every sounding note, with the degrees they omit.
+export function recognizeChordVariants(frets, opts = {}) {
+  if (!Array.isArray(frets) || frets.length !== 6) return null;
+  const observed = new Set();
+  let bassPc = null;
+  for (let i = 0; i < 6; i++) {
+    const f = frets[i];
+    if (typeof f !== 'number' || !Number.isFinite(f) || f < 0) continue;
+    const pc = (OPEN_PC[i] + Math.round(f)) % 12;
+    observed.add(pc);
+    if (bassPc === null) bassPc = pc;
+  }
+  if (!observed.size) return null;
+  const candidates = matchCandidates(observed, bassPc, opts.basicIds || null);
+  if (!candidates.length) return null;
+  const best = candidates[0];
+  const alternatives = candidates.slice(1, 1 + (opts.maxAlternatives ?? 5));
+  return { best, alternatives, candidates };
 }
 
 // Parse an extended id such as 'Ebm7', 'F#sus4', 'Adim', 'C7#5' into (root, quality).
@@ -246,7 +262,7 @@ function fingerWithBarre(frets, barreFret) {
   return { fingers, barre: barreFret, span: [i0, i1], used: 1 + others.length };
 }
 
-function assignFingers(frets) {
+export function assignFingers(frets) {
   let best = fingerNoBarre(frets);
   const seen = new Set();
   for (let i = 0; i < 6; i++) {

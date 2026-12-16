@@ -9,7 +9,7 @@
 ```bash
 npm install          # three, esbuild, playwright-core
 npm run build        # → index.html (~1.1 МБ, всё внутри)
-npm run check        # headless Chromium: 115 проверок (нужен /usr/bin/chromium)
+npm run check        # headless Chromium: 124 проверок (нужен /usr/bin/chromium)
 ```
 
 `build.mjs` и `scripts/check.mjs` умеют подхватывать зависимости из `/tmp/guitar-build/node_modules`,
@@ -33,7 +33,7 @@ npm run check        # headless Chromium: 115 проверок (нужен /usr/
 | `src/version.js` | `APP_VERSION` — SemVer-версия инструмента, неброско выводится слева снизу (`#app-version`, `.app-version`). |
 | `src/chordviz.js` | 3D-маркеры аппликатуры поверх грифа (точки, номера пальцев, баррэ). |
 | `src/destroy.js` | Механика разрушения: 3 стадии, трещины, осколки (Voronoi), щепки, пыль, reset. |
-| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (115 проверок). |
+| `scripts/check.mjs` | Автопроверка ключевых сценариев в headless Chromium (124 проверок). |
 
 ## Версионирование инструмента
 
@@ -231,6 +231,13 @@ npm run check        # headless Chromium: 115 проверок (нужен /usr/
   При смене категории, если текущая функция в ней пуста, сбрасывается на `'all'`.
   При проигрывании песни, если режим открыт, фильтры подстраиваются под аккорд
   (`chordBucket`), а выбранная функция сохраняется, если аккорд в неё входит.
+- **Баррэ и подписи пальцев.** В 3D-маркере и SVG-схеме цифра на баррэ берётся с
+  пальца на зажатых баррэ струнах (`fingers[k]` для `k` в `barreSpan` с
+  `frets[k] === barre`), а не с `fingers[0]` — у закрытых форм бывает заглушена
+  нижняя струна (`fingers[0] === -1`), и баррэ показывало «-1» (например, B11).
+  В ручном редакторе `buildCustomChord()` вызывает `assignFingers(frets)` из
+  `chordgen.js` (экспортирован), так что баррэ определяется автоматически:
+  `barre`, `barreSpan`, пальцы в `fingers`.
   В `window.__guitar` есть `setBuilder(root, category, fn)`, `getChord`, `ROOTS`,
   `CHORD_CATEGORIES`, `CHORD_FUNCTIONS`, `CHORD_QUALITIES`, `APP_VERSION`.
 - Описание выбранного аккорда (единообразно для базовых и сгенерированных):
@@ -300,6 +307,14 @@ npm run check        # headless Chromium: 115 проверок (нужен /usr/
   тоника и все не-опциональные ступени (`optionalDegrees`, квинта может опускаться в
   септаккордах/надстройках); скоринг предпочитает точный набор, тонику в басу, более
   простые качества и базовые аккорды. При отсутствии совпадения — «Не определено»/«Unknown».
+  `recognizeChordVariants(frets, { basicIds, maxAlternatives })` возвращает `{ best,
+  alternatives, candidates }`: `best` — то же, что у `recognizeChord`, а `alternatives` —
+  другие аккорды библиотеки, которым подходит аппликатура, с `missingDegrees`
+  (`{ degree, tone }`) — опущенными ступенями (например, B–D–E–A: основной `E7sus4`,
+  вариант `Bm11` с отсутствующими 5 и 9). В редакторе варианты рисуются чипами
+  `#cp-custom-variants .cp-custom-variant[data-chord]` с подписью «отсутствуют ступени:
+  …»; клик выбирает этот аккорд (`pickCustomChordId`). В `window.__guitar`:
+  `getCustomVariants`, `pickCustomVariant`, `recognizeChordVariants`.
 - `window.__guitar`: `openCustomChord`, `closeCustomChord`, `toggleCustomMode`,
   `setCustomFret(s, f)`, `setCustomFrets(frets)`, `editCustomFret`, `toggleCustomHead`,
   `clearCustomChord`, `getCustomChord`, `getCustomMatch`, `playCustomChord`,

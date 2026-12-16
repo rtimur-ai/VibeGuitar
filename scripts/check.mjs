@@ -430,6 +430,43 @@ const result = await page.evaluate(async (pkgVersion) => {
   ok('custom: recognizes a known chord (Am) from the entered frets', g.getCustomMatch() && g.getCustomMatch().id === 'Am' && g.getCustomChord().matchedId === 'Am' && document.getElementById('cp-custom-result').textContent === 'Am' && !document.getElementById('cp-custom-match').hidden, {
     match: g.getCustomMatch() && g.getCustomMatch().id, result: document.getElementById('cp-custom-result').textContent,
   });
+  ok('custom: alternative readings list other library chords with missing degrees', g.getCustomVariants().some((v) => v.id === 'C6' && v.missingDegrees.some((m) => m.degree === '5')) && !document.getElementById('cp-custom-variants').hidden && [...document.querySelectorAll('#cp-custom-variants .cp-custom-variant')].some((b) => b.dataset.chord === 'C6' && b.textContent.includes('отсутствуют ступени: 5') && b.querySelector('b').textContent === 'C6'), {
+    variants: g.getCustomVariants().map((v) => ({ id: v.id, missing: v.missingDegrees.map((m) => m.degree) })),
+  });
+  // ambiguous grip: B-D-E-A reads as E7sus4 or Bm11 (missing 5 and 9)
+  g.setCustomFrets([-1, 2, 0, 2, 0, 0]);
+  await wait(150);
+  ok('custom: ambiguous voicing lists every matching chord including a partial-eleventh reading', g.getCustomMatch() && g.getCustomMatch().id === 'E7sus4' && g.getCustomVariants().length >= 1 && g.getCustomVariants().some((v) => v.id === 'Bm11' && v.missingDegrees.map((m) => m.degree).join(',') === '5,9') && g.getCustomChord().name === 'E7sus4', {
+    match: g.getCustomMatch() && g.getCustomMatch().id,
+    variants: g.getCustomVariants().map((v) => ({ id: v.id, missing: v.missingDegrees.map((m) => m.degree) })),
+  });
+  ok('custom: variant chips show the missing degrees and clicking one picks that chord', [...document.querySelectorAll('#cp-custom-variants .cp-custom-variant')].some((b) => b.dataset.chord === 'Bm11' && b.querySelector('small') && b.querySelector('small').textContent.includes('5, 9')), {
+    chips: [...document.querySelectorAll('#cp-custom-variants .cp-custom-variant')].map((b) => b.textContent),
+  });
+  const bm11Chip = document.querySelector('#cp-custom-variants .cp-custom-variant[data-chord="Bm11"]');
+  if (bm11Chip) bm11Chip.click();
+  await wait(400);
+  ok('custom: clicking a variant chip selects that library chord and closes the editor', !g.state.customMode && g.state.chord && g.state.chord.id === 'Bm11', { id: g.state.chord && g.state.chord.id });
+  customToggle.click();
+  await wait(200);
+  g.setCustomFrets([1, 3, 3, 2, 1, 1]);
+  await wait(200);
+  const customF = g.getCustomChord();
+  const customFBar = g.chordViz.group.children.find((c) => c.children.some((ch) => ch.geometry && ch.geometry.type === 'CapsuleGeometry'));
+  ok('custom: manual F fingering auto-detects a barre (span, fingers, SVG and 3D bar)', customF.barre === 1 && customF.barreSpan.join(',') === '0,5' && customF.fingers[0] === 1 && customF.fingers[5] === 1 && !!customFBar && customFBar.userData.barreFinger === 1 && document.getElementById('cp-diagram').innerHTML.includes('class="barre"'), {
+    barre: customF.barre, span: customF.barreSpan, fingers: customF.fingers,
+  });
+  g.setCustomFrets([-1, 2, 2, 2, 4, -1]);
+  await wait(200);
+  const customBarreClosed = g.getCustomChord();
+  ok('custom: manual closed barre grip (muted bass) detects barre on the barred strings', customBarreClosed.barre === 2 && customBarreClosed.barreSpan.join(',') === '1,3' && customBarreClosed.fingers[0] === -1 && customBarreClosed.fingers[1] === 1, {
+    barre: customBarreClosed.barre, span: customBarreClosed.barreSpan, fingers: customBarreClosed.fingers,
+  });
+  g.setCustomFrets([-1, 0, 2, 2, 1, 0]);
+  await wait(150);
+  ok('custom: open-shaped fingering without barre stays barre-free', g.getCustomChord().barre === 0 && g.getCustomChord().barreSpan === null, {
+    barre: g.getCustomChord().barre,
+  });
   ok('custom: description shows formula, notes and quality text without repeating the click hint', document.getElementById('cp-desc').textContent.startsWith('Формула 1–♭3–5. Ноты: A C E.') && !document.getElementById('cp-desc').textContent.includes('Клик по ладу'), {
     desc: document.getElementById('cp-desc').textContent.slice(0, 70),
   });
@@ -599,6 +636,26 @@ const result = await page.evaluate(async (pkgVersion) => {
       tunedAfter, angleAfter: +angleAfter.toFixed(3), enabled: g.controls.enabled,
     });
   }
+  // B11 closed voicing with the low E muted: the barre digit must come from
+  // the barred strings (index finger), never from fingers[0] = -1.
+  g.setBuilder('B', 'major', 'other');
+  g.setChord('B11', { quiet: true });
+  await wait(350);
+  const b11 = g.state.chord;
+  const b11Voices = b11.voicings || [];
+  const b11Idx = b11Voices.findIndex((v) => !v.open && v.barre && v.barreSpan && v.barreSpan[0] > 0 && v.fingers[v.barreSpan[0]] > 0);
+  ok('voicing: B11 offers a closed barre shape whose digit comes from the barred strings', b11.id === 'B11' && b11Idx >= 1 && b11Voices[b11Idx].fingers[0] === -1 && b11Voices[b11Idx].fingers[b11Voices[b11Idx].barreSpan[0]] === 1, {
+    idx: b11Idx, frets: b11Idx >= 0 ? b11Voices[b11Idx].frets : null,
+  });
+  g.setVoicing(b11Idx);
+  await wait(450);
+  const b11BarGroup = g.chordViz.group.children.find((c) => c.userData && c.userData.barreFinger != null);
+  const b11Svg = document.getElementById('cp-diagram').innerHTML;
+  ok('voicing: B11 barre shows finger 1 in 3D and SVG (no "-1" label)', !!b11BarGroup && b11BarGroup.userData.barreFinger === 1 && b11BarGroup.children.some((c) => c.geometry && c.geometry.type === 'CapsuleGeometry') && !b11Svg.includes('>-1<') && b11Svg.includes('barre-label'), {
+    finger: b11BarGroup && b11BarGroup.userData.barreFinger, frets: g.state.chord.frets,
+  });
+  g.setChord('C', { quiet: true });
+  await wait(200);
   const selBefore = g.state.selected;
   const camModeBefore = g.camera.position.clone();
   clickLocal(0, 500, 60);

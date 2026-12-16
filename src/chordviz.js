@@ -232,10 +232,20 @@ export function createChordViz({ guitar, D, P }) {
       const bar = new THREE.Mesh(new THREE.CapsuleGeometry(4.3, len, 6, 16), matBarre);
       bar.rotation.z = Math.PI / 2;
       bar.position.set((x0 + x1) / 2, y, (a.z + b.z) / 2 + 4.2);
-      const label = new THREE.Mesh(labelGeo, digitMat((chord.fingers && chord.fingers[0]) || 1));
+      // The barre digit is the finger on the barred strings, not whatever
+      // finger sits on string 0 (which may be muted or fretted elsewhere).
+      let barreFinger = 1;
+      if (chord.fingers) {
+        for (let i = i0; i <= i1; i++) {
+          if (chord.frets[i] === chord.barre && chord.fingers[i] > 0) { barreFinger = chord.fingers[i]; break; }
+        }
+      }
+      const label = new THREE.Mesh(labelGeo, digitMat(barreFinger));
       label.position.set((x0 + x1) / 2, y, bar.position.z + 6.2);
       label.renderOrder = 5;
       const barGroup = new THREE.Group();
+      barGroup.userData.barre = chord.barre;
+      barGroup.userData.barreFinger = barreFinger;
       barGroup.add(bar, label);
       labels.push(label);
       group.add(barGroup);
