@@ -855,16 +855,25 @@ export function createDestruction({ guitar, P, D, scene, audio, hooks = {} }) {
     }
   }
 
+  function hasMotion() {
+    for (const f of frags) if (!f.resting || f.qRest) return true;
+    if (splinters) for (const sp of splinters.list) if (!sp.resting) return true;
+    if (dust) return true;
+    return false;
+  }
+
   function update(dt) {
     if (crackGroup) {
       const cut = hooks.isCutaway?.() ?? false;
       crackGroup.visible = !cut;
     }
-    if (!frags.length && !splinters && !dust) return;
+    if (!frags.length && !splinters && !dust) return false;
+    if (!hasMotion()) return false;
     const total = Math.min(dt, 0.05);
     const steps = Math.max(1, Math.ceil(total / 0.02));
     const h = total / steps;
     for (let i = 0; i < steps; i++) simulate(h);
+    return true;
   }
 
   // Deterministic stepping for tests/screenshots on slow software renderers
@@ -875,6 +884,7 @@ export function createDestruction({ guitar, P, D, scene, audio, hooks = {} }) {
       simulate(h);
       t += h;
     }
+    hooks.requestRender?.();
   }
 
   // -----------------------------------------------------------------------

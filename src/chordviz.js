@@ -264,7 +264,7 @@ export function createChordViz({ guitar, D, P }) {
 
   function update(dt, time, camera) {
     faceCamera(camera);
-    if (!anim.length) return;
+    if (!anim.length) return false;
     let allDone = true;
     for (const a of anim) {
       if (a.t >= 1) continue;
@@ -281,7 +281,9 @@ export function createChordViz({ guitar, D, P }) {
         else for (const ch of a.marker.children) ch.scale.setScalar(1);
       }
       anim = [];
+      return true;
     }
+    return true;
   }
 
   return {

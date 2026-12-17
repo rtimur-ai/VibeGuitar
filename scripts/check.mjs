@@ -35,7 +35,8 @@ await page.goto(pageUrl);
 await page.waitForTimeout(2200);
 
 const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-const result = await page.evaluate(async (pkgVersion) => {
+const readmeVersion = (fs.readFileSync(path.join(root, 'README.md'), 'utf8').match(/badge\/version-([0-9.]+)-/) || [])[1] || null;
+const result = await page.evaluate(async ({ pkgVersion, readmeVersion }) => {
   const g = window.__guitar;
   // Synthetic PointerEvents have no active pointer in headless Chromium, so
   // setPointerCapture (OrbitControls/tuner drag) throws without this shim.
@@ -800,6 +801,9 @@ const result = await page.evaluate(async (pkgVersion) => {
   ok('version: unobtrusive stamp in the bottom-left corner matches package.json', !!verEl && verEl.textContent === 'v' + pkgVersion && verEl.textContent === 'v' + g.APP_VERSION && getComputedStyle(verEl).position === 'absolute' && parseInt(getComputedStyle(verEl).left, 10) < 40 && verEl.offsetTop > H - 40, {
     text: verEl && verEl.textContent, pkgVersion, left: verEl && getComputedStyle(verEl).left, top: verEl && verEl.offsetTop,
   });
+  ok('version: README badge matches package.json', readmeVersion === pkgVersion, {
+    readmeVersion, pkgVersion,
+  });
 
   // --- Destruction -----------------------------------------------------------
   g.applySmash(3);
@@ -808,7 +812,7 @@ const result = await page.evaluate(async (pkgVersion) => {
   g.applySmash(0);
   ok('destruction resets', g.destruction.stage === 0 && !g.state.destroyed);
   return out;
-}, pkgVersion);
+}, { pkgVersion, readmeVersion });
 
 await browser.close();
 const failed = result.steps.filter((s) => !s.ok);
