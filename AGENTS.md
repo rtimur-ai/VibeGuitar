@@ -37,8 +37,10 @@ npm run check        # headless Chromium: 124 проверок (нужен /usr/
 
 ## Версионирование инструмента
 
-- Версия хранится в `src/version.js` (`export const APP_VERSION = 'x.y.z'`) и дублируется
-  в `package.json` (`version`) — **держите их синхронными**.
+- Источник истины — `package.json` (`version`). `node build.mjs` автоматически
+  переносит версию в `src/version.js` (`APP_VERSION`), бейдж `README.md`
+  (`version-x.y.z-e2b06a`) и пересобирает `index.html` — достаточно поднять
+  версию в `package.json` и выполнить `npm run build`.
 - SemVer: при **каждой новой фиче** (и любом заметном изменении поведения) повышайте
   **patch**-компоненту (`1.0.0 → 1.0.1 → 1.0.2 …`); при крупной переработке или
   несовместимом изменении API допустимо повысить minor.
@@ -47,7 +49,7 @@ npm run check        # headless Chromium: 124 проверок (нужен /usr/
   контраст). Не делайте её заметной или крупной; при редизайне сохраняйте левый нижний
   угол и полупрозрачный вид.
 - `APP_VERSION` экспортируется в `window.__guitar.APP_VERSION`; `scripts/check.mjs`
-  сверяет текст `#app-version`, `APP_VERSION` и версию из `package.json`.
+  сверяет текст `#app-version`, `APP_VERSION`, бейдж README и версию из `package.json`.
 
 ## Соглашения по координатам модели
 
